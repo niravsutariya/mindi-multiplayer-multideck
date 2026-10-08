@@ -587,7 +587,7 @@ button.chip {
 }
 
 /* ---------- tablets and phones: side panel becomes a drawer ---------- */
-@media (max-width: 899px) {
+@media (max-width: 899px), (max-height: 520px) and (max-width: 1100px) {
   :root {
     --card-w: 96px;
     --trick-w: 70px;
@@ -694,39 +694,145 @@ button.chip {
   }
 }
 
-/* phones held sideways: very little height, so shrink everything */
+/* phones held sideways: very little height, so the table gets all the room
+   and the buttons float over it instead of taking their own rows */
 @media (max-height: 520px) {
   :root {
-    --card-w: 62px;
-    --trick-w: 44px;
+    --card-w: 64px;
+    --trick-w: 46px;
     --avatar: 34px;
   }
 
   .topbar {
-    padding: 4px 8px;
+    padding: 3px 8px;
+  }
+
+  .brand {
+    font-size: 16px;
+    letter-spacing: 2px;
+  }
+
+  .chip {
+    padding: 3px 9px;
+    font-size: 12px;
+  }
+
+  .stage {
+    position: relative;
   }
 
   .controls {
-    padding-top: 6px;
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    z-index: 5;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 0;
   }
 
   .btn {
-    padding: 6px 12px;
+    padding: 5px 12px;
+    font-size: 12px;
+  }
+
+  .table {
+    min-height: 0;
+  }
+
+  .hukam-box {
+    top: 6px;
+    left: 8px;
+    padding: 3px 6px;
+    font-size: 9px;
+  }
+
+  #hukam {
+    width: 28px;
+    height: 28px;
+  }
+
+  .seat {
+    width: 60px;
   }
 
   .seat h6 {
     display: none;
   }
 
-  .table {
-    min-height: 150px;
+  .seat img {
+    border-width: 2px;
   }
 
-  #imgStack {
-    padding-top: 20px;
+  .felt {
+    left: 12%;
+    right: 12%;
+    top: 12%;
+    bottom: 14%;
+    border-width: 4px;
+  }
+
+  #countdown {
+    padding: 6px 14px;
+    font-size: 13px;
+  }
+
+  #countdown b {
+    font-size: 22px;
   }
 
   .hand-wrap {
-    padding-bottom: 4px;
+    padding: 0 8px 4px;
+  }
+
+  #imgStack {
+    padding-top: 14px;
+  }
+
+  #imgStack img {
+    border-radius: 5px;
+  }
+
+  #imgStack img:hover {
+    transform: translateY(-12px);
+  }
+
+  #snackbar {
+    bottom: 8px;
+    padding: 6px 14px;
+    font-size: 13px;
+  }
+
+  /* popups must fit in the short screen */
+  .swal2-popup {
+    padding: 8px 12px 10px;
+    width: min(92vw, 480px);
+  }
+
+  .swal2-title {
+    margin: 0;
+    padding: 0;
+    font-size: 18px;
+  }
+
+  .swal2-content img,
+  .swal2-html-container img {
+    width: 62px !important;
+  }
+
+  .swal2-image {
+    max-height: 90px;
+    width: auto;
+    margin: 6px auto;
+  }
+
+  .swal2-content,
+  .swal2-html-container {
+    margin-top: 6px;
+    font-size: 14px;
+  }
+
+  .swal2-actions {
+    margin-top: 8px;
   }
 }

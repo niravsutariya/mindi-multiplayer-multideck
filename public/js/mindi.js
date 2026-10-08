@@ -190,7 +190,7 @@ socket.on('sendData',(data,e)=>{
   //Overlap cards more when the hand is big (multiple decks) so it still fits on screen
   var cardW = elem.offsetWidth || 120;
   var handWidth = Math.min(imgStack.parentElement.clientWidth - 24, 1000);
-  var step = Math.max(18, Math.min(cardW*0.33, Math.floor((handWidth - cardW)/Math.max(expectedCards-1,1))));
+  var step = Math.max(18, Math.min(cardW*0.5, Math.floor((handWidth - cardW)/Math.max(expectedCards-1,1))));
   document.getElementById(unique).style.marginLeft = (unique==0 ? 0 : -(cardW - step))+"px";
   td = document.getElementById(unique);
   if (typeof window.addEventListener === 'function'){
