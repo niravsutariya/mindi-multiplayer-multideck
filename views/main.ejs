@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mindi - Multiplayer Card Game</title>
+  <link rel="icon" href="/images/back_cards-07.png">
+  <link rel="stylesheet" href="/css/main.css">
+</head>
+<body>
+  <main class="table">
+    <div class="mindis">
+      <img class="m1" src="/images/10S.png" alt="10 of spades">
+      <img class="m2" src="/images/10H.png" alt="10 of hearts">
+      <img class="m3" src="/images/10C.png" alt="10 of clubs">
+      <img class="m4" src="/images/10D.png" alt="10 of diamonds">
+    </div>
+
+    <h1 class="title">Mindi</h1>
+    <p class="suits">
+      <span>&spades;</span>
+      <span class="red">&hearts;</span>
+      <span>&clubs;</span>
+      <span class="red">&diams;</span>
+    </p>
+    <p class="tagline">Play with friends online</p>
+
+    <div class="panel">
+      <div class="tabs">
+        <button id="tabCreate" class="tab <%= tab === 'join' ? '' : 'active' %>" type="button">Create Room</button>
+        <button id="tabJoin" class="tab <%= tab === 'join' ? 'active' : '' %>" type="button">Join Room</button>
+      </div>
+
+      <!-- Create room -->
+      <form id="createForm" class="form <%= tab === 'join' ? 'hidden' : '' %>" method="POST" action="/joingame">
+        <label for="gameType">Game</label>
+        <select id="gameType" name="gameType">
+          <option value="MindiCoat">Mindi Coat</option>
+          <option value="Judgement">Judgement</option>
+          <option value="Declare">Declare</option>
+        </select>
+
+        <label for="player">Players</label>
+        <input id="player" type="number" name="player" min="3" max="8" value="4" required>
+        <p id="playerHint" class="hint">Mindi Coat is played with 4 players.</p>
+
+        <button class="btn primary" type="submit">Create Room</button>
+      </form>
+
+      <!-- Join room -->
+      <form id="joinForm" class="form <%= tab === 'join' ? '' : 'hidden' %>" method="POST" action="/joinroom">
+        <label for="code">Room code</label>
+        <input id="code" type="text" name="code" value="<%= code %>" maxlength="12" placeholder="e.g. K7M2QX" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <% if (error) { %>
+        <p class="error"><%= error %></p>
+        <% } else { %>
+        <p class="hint">Ask the host for the room code.</p>
+        <% } %>
+
+        <button class="btn primary" type="submit">Join Room</button>
+      </form>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var tabCreate = document.getElementById('tabCreate');
+      var tabJoin = document.getElementById('tabJoin');
+      var createForm = document.getElementById('createForm');
+      var joinForm = document.getElementById('joinForm');
+      var gameType = document.getElementById('gameType');
+      var player = document.getElementById('player');
+      var hint = document.getElementById('playerHint');
+      var code = document.getElementById('code');
+
+      function show(which) {
+        var join = which === 'join';
+        tabJoin.classList.toggle('active', join);
+        tabCreate.classList.toggle('active', !join);
+        joinForm.classList.toggle('hidden', !join);
+        createForm.classList.toggle('hidden', join);
+        (join ? code : player).focus();
+      }
+      tabCreate.addEventListener('click', function () { show('create'); });
+      tabJoin.addEventListener('click', function () { show('join'); });
+
+      // Mindi Coat needs exactly 4 players
+      function syncGame() {
+        var mindi = gameType.value === 'MindiCoat';
+        if (mindi) player.value = 4;
+        player.readOnly = mindi;
+        hint.textContent = mindi ? 'Mindi Coat is played with 4 players.' : 'Choose 3 to 8 players.';
+      }
+      gameType.addEventListener('change', syncGame);
+      syncGame();
+
+      code.addEventListener('input', function () {
+        code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      });
+    })();
+  </script>
+</body>
+</html>

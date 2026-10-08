@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <%- include('partials/game-head') %>
+</head>
+<body>
+  <div class="left">
+    <%- include('partials/room-info') %>
+    <h2 id="gameType" style="display:none"><%= gameType %></h2>
+    <hr>
+    <ul id="livedata" class="list-group"></ul>
+    <div class="container">
+      <h2>Scoreboard</h2>
+      <hr>
+      <div class="row">
+        <div class="col">
+          <ul id="players" class="list-group"></ul>
+        </div>
+        <div class="col">
+          <ul id="score" class="list-group"></ul>
+        </div>
+        <% if (admin) { %>
+        <div class="col" id="scoreManage"></div>
+        <% } %>
+      </div>
+      <% if (admin) { %>
+      <button class="btn btn-success" id="send" type="submit" onclick="send()">Send Score</button>
+      <% } %>
+    </div>
+  </div>
+
+  <div class="right">
+    <hr>
+    <% if (admin) { %>
+    <div class="container">
+      <input class="form-control" style="width:200px" id="hands" type="number" placeholder="Enter total cards in hand" min="1" required>
+      <button class="btn btn-success" id="start" type="submit" onclick="clearScoreboard()">Start New Game</button>
+      <button class="btn btn-danger" id="end" type="submit" onclick="endGame()">End Game</button>
+      <button class="btn btn-success" id="startSame" type="submit" onclick="start()">Start Game with same Scoreboard</button>
+      <button class="btn btn-success" id="doit" type="submit" onclick="doit()">Next</button>
+    </div>
+    <% } else { %>
+    <h5 id="waitingMsg">Please wait until admin starts the game</h5>
+    <% } %>
+
+    <button class="btn btn-info" id="declare" style="position:absolute;bottom:20px;left:5%;" type="submit" onclick="declare()">Declare</button>
+
+    <div id="playCorner" style="position:absolute;bottom:320px;right:400px;"></div>
+    <div id="imgStack" style="position:absolute;bottom:20px;right:20px;"></div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/play.js"></script>
+</body>
+</html>
