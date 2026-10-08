@@ -280,9 +280,25 @@ function startGame(room) {
     deck.splice(0, leftover);
   }
   for (var k = 0; k < 5; ++k) shuffle(deck);
-  for (var c = 0; c < perPlayer * sockets.length; ++c) {
+
+  //Hide mode: the system secretly keeps one dealt card face down. Nobody sees which one;
+  //its owner just gets one card less until it is revealed.
+  var dealt = perPlayer * sockets.length;
+  var hiddenAt = modeOf(settings) === "hide" ? Math.floor(Math.random() * dealt) : -1;
+  if (hiddenAt !== -1) {
+    l.hidden = {
+      suit: deck[hiddenAt].suit,
+      card: deck[hiddenAt],
+      socketId: sockets[hiddenAt % sockets.length],
+      revealed: false,
+    };
+    io.to(l.hidden.socketId).emit("hiddenHeld");
+  }
+  for (var c = 0; c < dealt; ++c) {
+    if (c === hiddenAt) continue;
     io.to(sockets[c % sockets.length]).emit("sendData", deck[c], perPlayer);
   }
+  if (hiddenAt !== -1) io.in(room).emit("hukamHidden");
   return true;
 }
 
@@ -340,25 +356,15 @@ io.on("connection", (socket) => {
     io.in(socket.roomCode).emit("hukamShow", data);
   });
 
-  //Hide: the first player puts a card face down. Only the server knows its suit.
-  socket.on("hideTrump", (suit) => {
-    var room = socket.roomCode;
-    var l = liveState(room);
-    if (modeOf(rooms[room]) !== "hide" || l.hidden) return;
-    if (["S", "H", "D", "C"].indexOf(suit) === -1) return;
-    l.hidden = { suit: suit, socketId: socket.id, revealed: false };
-    io.in(room).emit("hukamHidden", socket.name);
-  });
-
   //Hide: someone can't follow suit (or it's the last hand) so the trump is revealed
-  //and the face-down card goes back to its owner's hand
+  //and the face-down card goes back to the hand it was taken from
   socket.on("revealTrump", () => {
     var room = socket.roomCode;
     var l = liveState(room);
     if (!l.hidden || l.hidden.revealed) return;
     l.hidden.revealed = true;
     io.in(room).emit("hukamShow", l.hidden.suit);
-    io.to(l.hidden.socketId).emit("hukamReturn");
+    io.to(l.hidden.socketId).emit("hukamReturn", l.hidden.card);
   });
 
   socket.on("sendScore", (data) => {
