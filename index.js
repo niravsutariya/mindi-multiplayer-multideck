@@ -5,8 +5,6 @@ var socket = require("socket.io");
 var app = express();
 const bodyParser = require("body-parser");
 const http = require("http");
-var uuid = require("uuid");
-
 //Settingup the environment variables
 app.use(express.static(path.join(__dirname, "public")));
 app.use(bodyParser.urlencoded({ extended: false }));
@@ -25,12 +23,44 @@ playerCount = [];
 
 //Main page render
 app.get("/", (req, res) => {
-  res.render("main");
+  res.render("main", { error: "", tab: "create", code: "" });
 });
 
-//Handle join game request
+//Generates a short, easy to type room code (no confusing chars like 0/O, 1/I)
+function generateRoomCode() {
+  var chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  var code;
+  do {
+    code = "";
+    for (var k = 0; k < 6; ++k)
+      code += chars[Math.floor(Math.random() * chars.length)];
+  } while (roomCode.indexOf(code) !== -1);
+  return code;
+}
+
+//Handle join room request (asks for room code on main page)
+app.post("/joinroom", (req, res) => {
+  var code = String(req.body.code || "")
+    .trim()
+    .toUpperCase();
+  if (!roomCode.includes(code))
+    return res.render("main", {
+      error: "Room not found. Check the code and try again.",
+      tab: "join",
+      code: code,
+    });
+  if (playerCount[code] >= maxCount[code])
+    return res.render("main", {
+      error: "This room is already full.",
+      tab: "join",
+      code: code,
+    });
+  res.redirect("/" + code);
+});
+
+//Handle create room request
 app.post("/joingame", (req, res) => {
-  var room = uuid.v4();
+  var room = generateRoomCode();
   roomCode.push(room);
   maxCount[room] = req.body.player;
   playerCount[room] = 0;
@@ -57,20 +87,21 @@ for (j = 0; j < 4; ++j) {
 
 //Creates the room
 app.get("/:id", (req, res) => {
-  var found = roomCode.find((e) => e == req.params.id);
-  if (found && playerCount[req.params.id] < maxCount[req.params.id]) {
+  var id = String(req.params.id).toUpperCase();
+  var found = roomCode.find((e) => e == id);
+  if (found && playerCount[id] < maxCount[id]) {
     var admin;
-    if (playerCount[req.params.id] == 0) admin = true;
+    if (playerCount[id] == 0) admin = true;
     else admin = false;
-    if (gameType[req.params.id] == "MindiCoat")
-      res.render("mindi", { roomCode: req.params.id, admin: admin });
-    else if (gameType[req.params.id] == "Judgement")
+    if (gameType[id] == "MindiCoat")
+      res.render("mindi", { roomCode: id, admin: admin });
+    else if (gameType[id] == "Judgement")
       res.render("play", {
-        roomCode: req.params.id,
+        roomCode: id,
         admin: admin,
-        gameType: gameType[req.params.id],
+        gameType: gameType[id],
       });
-    else res.render("declare", { roomCode: req.params.id, admin: admin });
+    else res.render("declare", { roomCode: id, admin: admin });
   } else res.render("notfound");
 });
 

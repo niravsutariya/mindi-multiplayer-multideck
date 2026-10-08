@@ -1,42 +1,90 @@
 doctype html
-head
-  meta(charset='UTF-8')
-  title Card Game
-  // Bootstrap css and java scripts
-  link( rel="icon" href="/images/back_cards-07.png")
-  link(rel='stylesheet' href='https://stackpath.bootstrapcdn.com/bootstrap/4.4.1/css/bootstrap.min.css' integrity='sha384-Vkoo8x4CGsO3+Hhxv8T/Q5PaXtkKtu6ug5TOeNV6gBiFeWPGFN9MuhOf23Q9Ifjh' crossorigin='anonymous')
-  link(rel="stylesheet" href="/css/main.css")
-  script(src='https://code.jquery.com/jquery-3.4.1.slim.min.js' integrity='sha384-J6qa4849blE2+poT4WnyKhv5vZF5SrPo0iEjwBvKU7imGFAV0wwj1yYfoRSJoZ+n' crossorigin='anonymous')
-  script(src='https://cdn.jsdelivr.net/npm/popper.js@1.16.0/dist/umd/popper.min.js' integrity='sha384-Q6E9RHvbIyZFJoft+2mJbHaEWldlvI9IOYy5n3zV9zzTtmI3UksdQRVvoxMfooAo' crossorigin='anonymous')
-  script(src='https://stackpath.bootstrapcdn.com/bootstrap/4.4.1/js/bootstrap.min.js' integrity='sha384-wfSDF2E50Y2D1uUdj0O3uMBJnjuUD4Ih7YwaYd1iqfktj0Uod8GCExl3Og8ifwB6' crossorigin='anonymous')
-  
+html(lang="en")
+  head
+    meta(charset="UTF-8")
+    meta(name="viewport" content="width=device-width, initial-scale=1")
+    title Mindi - Multiplayer Card Game
+    link(rel="icon" href="/images/back_cards-07.png")
+    link(rel="stylesheet" href="/css/main.css")
   body
-    .img
-    .container
-      h1 Welcome to Card Game
-      form(id="myform" name ="myform" method='POST' action='/joingame')
-        .form-row
-          input.form-control( id="player" type='number' name='player' placeholder='Enter total players' min=3 max=8 required)
-          select.form-control#gameType(name='gameType')
-            option(value='MindiCoat') MindiCoat
-            option(value='Judgement') Judgement
-            option(value='Declare') Declare
+    main.table
+      .mindis
+        img.m1(src="/images/10S.png" alt="10 of spades")
+        img.m2(src="/images/10H.png" alt="10 of hearts")
+        img.m3(src="/images/10C.png" alt="10 of clubs")
+        img.m4(src="/images/10D.png" alt="10 of diamonds")
 
-        button.btn.btn-primary(id="submit" type='submit' ) Create Game
-      
+      h1.title Mindi
+      p.suits
+        span ♠
+        span.red ♥
+        span ♣
+        span.red ♦
+      p.tagline Play with friends online
+
+      .panel
+        .tabs
+          button#tabCreate.tab(type="button" class=(tab === 'join' ? '' : 'active')) Create Room
+          button#tabJoin.tab(type="button" class=(tab === 'join' ? 'active' : '')) Join Room
+
+        //- Create room
+        form#createForm.form(method="POST" action="/joingame" class=(tab === 'join' ? 'hidden' : ''))
+          label(for="gameType") Game
+          select#gameType(name="gameType")
+            option(value="MindiCoat") Mindi Coat
+            option(value="Judgement") Judgement
+            option(value="Declare") Declare
+
+          label(for="player") Players
+          input#player(type="number" name="player" min="3" max="8" value="4" required)
+          p#playerHint.hint Mindi Coat is played with 4 players.
+
+          button.btn.primary(type="submit") Create Room
+
+        //- Join room
+        form#joinForm.form(method="POST" action="/joinroom" class=(tab === 'join' ? '' : 'hidden'))
+          label(for="code") Room code
+          input#code(type="text" name="code" value=code maxlength="12" placeholder="e.g. K7M2QX" autocomplete="off" autocapitalize="characters" spellcheck="false" required)
+          if error
+            p.error #{error}
+          else
+            p.hint Ask the host for the room code.
+
+          button.btn.primary(type="submit") Join Room
+
     script.
-      $("#myform").submit(function() {
-        
-        if(document.getElementById('gameType').value == 'MindiCoat'){
-        if(document.getElementById('player').value !=4 ){
-          alert('Mindicoat requires 4 players');
-          return false;
+      (function () {
+        var tabCreate = document.getElementById('tabCreate');
+        var tabJoin = document.getElementById('tabJoin');
+        var createForm = document.getElementById('createForm');
+        var joinForm = document.getElementById('joinForm');
+        var gameType = document.getElementById('gameType');
+        var player = document.getElementById('player');
+        var hint = document.getElementById('playerHint');
+        var code = document.getElementById('code');
+
+        function show(which) {
+          var join = which === 'join';
+          tabJoin.classList.toggle('active', join);
+          tabCreate.classList.toggle('active', !join);
+          joinForm.classList.toggle('hidden', !join);
+          createForm.classList.toggle('hidden', join);
+          (join ? code : player).focus();
         }
-        } 
-        return true;
-      });
-      
+        tabCreate.addEventListener('click', function () { show('create'); });
+        tabJoin.addEventListener('click', function () { show('join'); });
 
+        // Mindi Coat needs exactly 4 players
+        function syncGame() {
+          var mindi = gameType.value === 'MindiCoat';
+          if (mindi) player.value = 4;
+          player.readOnly = mindi;
+          hint.textContent = mindi ? 'Mindi Coat is played with 4 players.' : 'Choose 3 to 8 players.';
+        }
+        gameType.addEventListener('change', syncGame);
+        syncGame();
 
-      
-
+        code.addEventListener('input', function () {
+          code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        });
+      })();
