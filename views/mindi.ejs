@@ -24,6 +24,7 @@
     <span class="chip hide-xs"><%= maxPlayers %> players</span>
     <span class="chip hide-xs"><%= decks %> deck<%= decks > 1 ? 's' : '' %></span>
     <span class="chip hide-xs"><%= mode === 'hide' ? 'Hide trump' : 'Katte trump' %></span>
+    <button type="button" id="fsToggle" class="chip" title="Full screen" hidden>&#x26F6; <span>Full screen</span></button>
     <button type="button" id="panelToggle" class="btn gold small">Scores</button>
   </header>
 
@@ -119,6 +120,9 @@
     </main>
   </div>
 
+  <!-- covers the table while a screenshot / print shortcut is used or the tab is hidden -->
+  <div id="privacy" aria-hidden="true"><div>&spades; Mindi<br><small>Screen capture is blocked on the table</small></div></div>
+
   <div id="backdrop"></div>
   <div id="snackbar"></div>
 
@@ -150,6 +154,56 @@
           done();
         }
       });
+
+      // ---- Full screen ----
+      var fsBtn = document.getElementById('fsToggle');
+      var root = document.documentElement;
+      var reqFs = root.requestFullscreen || root.webkitRequestFullscreen;
+      var exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+      function isFs() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+      if (reqFs && exitFs) {            // iPhone Safari has no fullscreen API, so the button stays hidden there
+        fsBtn.hidden = false;
+        fsBtn.addEventListener('click', function () {
+          if (isFs()) exitFs.call(document); else reqFs.call(root);
+        });
+        function fsLabel() { fsBtn.querySelector('span').textContent = isFs() ? 'Exit full screen' : 'Full screen'; }
+        document.addEventListener('fullscreenchange', fsLabel);
+        document.addEventListener('webkitfullscreenchange', fsLabel);
+      }
+
+      // ---- Screenshot deterrent (browsers cannot truly block screenshots) ----
+      var privacy = document.getElementById('privacy');
+      var privacyTimer = null;
+      function cover(ms) {
+        privacy.classList.add('show');
+        clearTimeout(privacyTimer);
+        if (ms) privacyTimer = setTimeout(function () { privacy.classList.remove('show'); }, ms);
+      }
+      function uncover() { clearTimeout(privacyTimer); privacy.classList.remove('show'); }
+      function clearClipboard() {
+        try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(' '); } catch (err) {}
+      }
+      document.addEventListener('keydown', function (e) {
+        var macShot = e.metaKey && e.shiftKey && (e.code === 'Digit3' || e.code === 'Digit4' || e.code === 'Digit5');
+        var print = (e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P');
+        var winShot = e.metaKey && e.shiftKey && (e.key === 's' || e.key === 'S');
+        if (e.key === 'PrintScreen' || e.code === 'PrintScreen' || macShot || print || winShot) {
+          cover(2500);
+          clearClipboard();
+          if (print || macShot) e.preventDefault();
+        }
+      });
+      document.addEventListener('keyup', function (e) {
+        if (e.key === 'PrintScreen' || e.code === 'PrintScreen') { cover(2500); clearClipboard(); }
+      });
+      // tab switcher / app switcher previews and background captures see the cover, not the cards
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) cover(0); else uncover();
+      });
+      window.addEventListener('beforeprint', function () { cover(0); });
+      window.addEventListener('afterprint', uncover);
+      document.addEventListener('contextmenu', function (e) { if (!/^(input|textarea)$/i.test(e.target.tagName)) e.preventDefault(); });
+      document.addEventListener('dragstart', function (e) { e.preventDefault(); });
     })();
   </script>
 </body>
