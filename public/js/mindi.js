@@ -528,7 +528,7 @@ socket.on('clearEverything',()=>{
   clearEverything();
 })
 
-//The trump box stays hidden until the trump is final
+//UI only: the Hukam box is hidden while it would just show "NA" (no trump yet)
 function setHukamBox(show){
   var box = document.querySelector('.hukam-box');
   if(box) box.classList.toggle('show', show);
@@ -552,7 +552,7 @@ socket.on('hukamShow',(data)=>{
 //Hide mode: somebody placed the face-down card, nobody (except them) knows the suit
 socket.on('hukamHidden',(who)=>{
   document.getElementById('hukam').src = '/images/red_back.png';
-  setHukamBox(false);  //hidden trump: nothing to show until it is revealed
+  setHukamBox(true);   //Hide mode: show the face-down card, as before
   document.getElementById('snackbar').innerHTML = who + ' placed the hidden trump';
   showToast();
 })
