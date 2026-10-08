@@ -328,7 +328,7 @@ socket.on('cardMsg',data=>{
       currentMax["hukam"] =  (currentMax["cardSuit"]==hukam) ? true : false;
     }
     else{
-      if(currentMax["hukam"] == true && suit[suitindex]==hukam && currentMax["card"]<getWeight(suit)){
+      if(currentMax["hukam"] == true && suit[suitindex]==hukam && currentMax["card"]<=getWeight(suit)){   //<= : with several decks an identical card played later beats the earlier one
         currentMax["player"] = data.username;
         currentMax["cardSuit"] = suit[suitindex];
         currentMax["card"] = getWeight(suit);
@@ -340,7 +340,7 @@ socket.on('cardMsg',data=>{
         currentMax["card"] = getWeight(suit);
         currentMax["hukam"] =  true;
       }
-      else if(currentMax["hukam"] == false && suit[suitindex]!=hukam && currentMax["card"]<getWeight(suit) && suit[suitindex]==currentMax["cardSuit"]){
+      else if(currentMax["hukam"] == false && suit[suitindex]!=hukam && currentMax["card"]<=getWeight(suit) && suit[suitindex]==currentMax["cardSuit"]){   //<= : identical card played later wins
         currentMax["player"] = data.username;
         currentMax["cardSuit"] = suit[suitindex];
         currentMax["card"] = getWeight(suit);
