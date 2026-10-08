@@ -6,6 +6,13 @@
   <title>Mindi - Room <%= roomCode %></title>
   <link rel="icon" href="/images/back_cards-07.png">
   <meta name="theme-color" content="#072b1a">
+  <!-- "Add to Home Screen" opens the game without the browser bars (full screen on iPhone) -->
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/images/app-icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Mindi">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/css/mindi.css">
   <script src="/js/theme.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@9"></script>
@@ -56,13 +63,20 @@
       </section>
 
       <section class="box">
-        <h3>Players</h3>
-        <ul id="livedata" class="plist"></ul>
-        <p class="note">
-          Teams sit alternately:
-          <span class="dot a"></span>Team A
-          <span class="dot b"></span>Team B
-        </p>
+        <h3>Teams</h3>
+        <% [['A', 'a'], ['B', 'b']].forEach(function (t) { %>
+        <div class="team">
+          <div class="team-head">
+            <span class="dot <%= t[1] %>"></span><b>Team <%= t[0] %></b>
+          </div>
+          <div class="team-score">
+            <div><b id="mindi<%= t[0] %>">0</b><small>Mindi</small></div>
+            <div><b id="hands<%= t[0] %>">0</b><small>Hands</small></div>
+          </div>
+          <ul id="team<%= t[0] %>List" class="plist"></ul>
+        </div>
+        <% }) %>
+        <p class="note">Players sit alternately: Team A, Team B, Team A &hellip;</p>
       </section>
 
       <section class="box">
@@ -77,20 +91,6 @@
         </div>
       </section>
 
-      <section class="box">
-        <h3>Score &middot; M = mindi, H = hands</h3>
-        <div class="score-grid">
-          <ul id="players" class="plist"></ul>
-          <ul id="score" class="plist"></ul>
-          <% if (admin) { %>
-          <div id="scoreManage"></div>
-          <% } %>
-        </div>
-        <% if (admin) { %>
-        <button class="btn gold" id="send" type="button" onclick="send()">Send Score</button>
-        <% } %>
-      </section>
-
       <p class="note">
         Game starts <%= autoStartSeconds %>s after the room is full, or when the owner presses Start.
       </p>
@@ -99,7 +99,7 @@
     <main class="stage">
       <% if (admin) { %>
       <div class="controls">
-        <button class="btn primary" id="start" type="button" onclick="clearScoreboard()">Start New Game</button>
+        <button class="btn primary" id="start" type="button" onclick="start()">Start New Game</button>
         <button class="btn dark" id="end" type="button" onclick="endGame()">End Game</button>
       </div>
       <% } %>
@@ -173,7 +173,23 @@
       var reqFs = root.requestFullscreen || root.webkitRequestFullscreen;
       var exitFs = document.exitFullscreen || document.webkitExitFullscreen;
       function isFs() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
-      if (reqFs && exitFs) {            // iPhone Safari has no fullscreen API, so the button stays hidden there
+      var standalone = window.navigator.standalone === true ||
+        (window.matchMedia && window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches);
+      if (standalone) {
+        // opened from the Home Screen: already full screen, nothing to toggle
+      } else if (!(reqFs && exitFs)) {
+        // iPhone Safari has no fullscreen API: the button explains how to get the same thing
+        fsBtn.hidden = false;
+        fsBtn.addEventListener('click', function () {
+          Swal.fire({
+            title: 'Full screen on iPhone',
+            html: '<div style="text-align:left;line-height:1.6">' +
+                  '1. Tap the <b>Share</b> button in Safari.<br>' +
+                  '2. Choose <b>Add to Home Screen</b>.<br>' +
+                  '3. Open <b>Mindi</b> from your Home Screen. It opens without the Safari bars.</div>'
+          });
+        });
+      } else {
         fsBtn.hidden = false;
         fsBtn.addEventListener('click', function () {
           if (isFs()) exitFs.call(document); else reqFs.call(root);

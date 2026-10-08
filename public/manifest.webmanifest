@@ -1,0 +1,16 @@
+{
+  "name": "Mindi",
+  "short_name": "Mindi",
+  "description": "Mindi (Mendicot) card game with friends",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#072b1a",
+  "theme_color": "#072b1a",
+  "icons": [
+    { "src": "/images/app-icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/images/app-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -6,7 +6,6 @@ var playCorner = document.getElementById('playCorner');
 const maxPlayers = parseInt(document.getElementById('maxPlayers').innerHTML,10);
 const decks = parseInt(document.getElementById('decks').innerHTML,10);
 const totalMindis = 4*decks;            //every deck has four 10s
-const MINDI_UNIT = 100;                 //score = hands + MINDI_UNIT * mindis
 const mode = document.getElementById('mode').innerHTML;   //'katte' (cut) or 'hide' (hidden trump card)
 //Hide mode: the system secretly keeps one dealt card face down (nobody knows which). Its suit is the trump.
 var heldBack = false;                   //true while one of my cards is the hidden trump card
@@ -22,22 +21,11 @@ function setSeatsVisibility(value){
     document.getElementById('player'+s+'detail').style.visibility = value;
 }
 
-//Score is stored as one number: hands + 100 * mindis
-function formatScore(value){
-  value = parseInt(value) || 0;
-  return Math.floor(value/MINDI_UNIT) + 'M ' + (value%MINDI_UNIT) + 'H';
-}
-
-//Teams sit alternately: seats 1,3,5.. are Team A and seats 2,4,6.. are Team B
+//Teams sit alternately: seats 1,3,5.. are Team A and seats 2,4,6.. are Team B.
+//The score is kept per team: mindis (10s) won and hands won.
+var teamScore = {A:{m:0,h:0},B:{m:0,h:0}};
 function teamTotals(){
-  var t = {mindiA:0,mindiB:0,handsA:0,handsB:0};
-  for(var k=0;k<playerNames.length;++k){
-    var value = parseInt(score[playerNames[k]]) || 0;
-    var m = Math.floor(value/MINDI_UNIT), h = value%MINDI_UNIT;
-    if(k%2==0){ t.mindiA += m; t.handsA += h; }
-    else{ t.mindiB += m; t.handsB += h; }
-  }
-  return t;
+  return {mindiA:teamScore.A.m, mindiB:teamScore.B.m, handsA:teamScore.A.h, handsB:teamScore.B.h};
 }
 
 function teamNames(team){
@@ -50,7 +38,6 @@ var player1,player2,mindi=false;
 var playerNames = [];
 var counterSuit = [];
 var lastPlay = null;   //the card I just played, so it can be given back if the server refuses it
-var score = {};
 var mindiCollected = {S:0,D:0,C:0,H:0};
 counterSuit['S'] = 0;
 counterSuit['D'] = 0;
@@ -138,51 +125,34 @@ socket.on('player',playerList =>{
     //Game can start only when the room is full
     document.getElementById('start').disabled = roomPlayers.length != maxPlayers;
   }
-  var list = document.getElementById("livedata");
-  var list2 = document.getElementById("players");
-  var list3 = document.getElementById("score");
-  if(admin == 'true')
-    var scoreManage = document.getElementById('scoreManage');
-  while (list.hasChildNodes())
-    list.removeChild(list.firstChild);
-  while (list2.hasChildNodes())
-    list2.removeChild(list2.firstChild);
-  while (list3.hasChildNodes())
-    list3.removeChild(list3.firstChild);
-  if(admin=='true'){
-    while (scoreManage.hasChildNodes())
-      scoreManage.removeChild(scoreManage.firstChild);
-  }
+  //Players are listed under their team (seats alternate: 1st, 3rd.. are Team A, 2nd, 4th.. are Team B)
+  var lists = [document.getElementById("teamAList"), document.getElementById("teamBList")];
+  lists.forEach(function(list){
+    while (list.hasChildNodes())
+      list.removeChild(list.firstChild);
+  });
   for(i=0; i<playerList.length; i++){
     if(playerList[i].roomCode == roomCode){
       var node = document.createElement("LI");
-      var node2 = document.createElement("LI");
-      var node3 = document.createElement("LI");
-      if(admin == 'true'){
-        var x = document.createElement("INPUT");
-        x.setAttribute("type", "number");
-        x.setAttribute('id',"add"+playerList[i].player)
-        x.setAttribute('placeholder','+');
-        x.setAttribute('inputmode','numeric');
-        document.getElementById('scoreManage').appendChild(x);
-      }
-      var teamClass = (playerNames.length%2==0) ? 'teamA' : 'teamB';   //seats alternate between the teams
+      var team = playerNames.length%2;
       playerNames.push(playerList[i].player)
       if(playerList[i].player == username)
         myrank = i;
       node.appendChild(document.createTextNode(playerList[i].player));
-      node.className = teamClass;
-      score[playerList[i].player] = 0;
-      node2.appendChild(document.createTextNode(playerList[i].player));
-      node2.className = teamClass;
-      node3.appendChild(document.createTextNode(formatScore(score[playerList[i].player])));
+      node.className = team==0 ? 'teamA' : 'teamB';
       node.setAttribute("id",playerList[i].player);
-      node3.setAttribute("id","score"+playerList[i].player);
-      document.getElementById("livedata").appendChild(node);
-      document.getElementById("players").appendChild(node2);
-      document.getElementById("score").appendChild(node3);
+      lists[team].appendChild(node);
     }
   }
+})
+
+//Team scoreboard: the server keeps the score, everybody just shows it
+socket.on('teamScore',data=>{
+  teamScore = data;
+  ['A','B'].forEach(function(t){
+    document.getElementById('mindi'+t).innerHTML = data[t].m;
+    document.getElementById('hands'+t).innerHTML = data[t].h;
+  });
 })
 
 
@@ -554,14 +524,10 @@ function doit(){
   if(mode=='hide' && heldBack && totalCards==1)
     socket.emit('revealTrump');
   if(admin=='true'){
-    if(mindi){
-      document.getElementById('add'+currentMax.player).value = 1 + MINDI_UNIT*mindisuit.length;
+    //The winner's team gets the hand and every mindi (10) that was on the table
+    if(mindi)
       socket.emit('mindiHighlight',mindisuit);
-    }
-    else
-      document.getElementById('add'+currentMax.player).value = 1;
-    send();
-    document.getElementById('add'+currentMax.player).value = '';
+    socket.emit('handResult',{team: playerNames.indexOf(currentMax.player)%2, mindis: mindi ? mindisuit.length : 0});
   }
   
   
@@ -660,32 +626,6 @@ function showResult(){
     title: teamNames(winner) + ' win' + (teamNames(winner).indexOf(',')==-1 ? 's' : '') + '!',
     html: why + scoreLines,
   });
-}
-
-//Send scoreboard
-function send(){
-  for(i =0 ;i<playerNames.length;++i)
-  {
-    if(document.getElementById('add'+playerNames[i]).value)
-      score[playerNames[i]] = parseInt(score[playerNames[i]]) + parseInt(document.getElementById('add'+playerNames[i]).value);
-  }
-  socket.emit('sendScore',score);
-}
-
-//rec Scoreboard
-socket.on('recScore',data=>{
-  for(i=0;i<playerNames.length;++i){
-    score[playerNames[i]] = data[playerNames[i]];
-    document.getElementById('score'+playerNames[i]).innerHTML = formatScore(data[playerNames[i]]);
-  }
-})
-
-//Clear Scoreboard
-function clearScoreboard(){
-  for(i=0;i<playerNames.length;++i)
-    score[playerNames[i]] = 0;
-  socket.emit('sendScore',score);
-  start();
 }
 
 socket.on('clearEverything',()=>{

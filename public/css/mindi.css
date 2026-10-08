@@ -466,55 +466,59 @@ button.chip {
   font-weight: 700;
 }
 
-/* scoreboard: names | score | (owner) add points */
-.score-grid {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-}
-
-.score-grid ul {
-  flex: 1;
-  min-width: 0;
-}
-
-.score-grid li {
-  height: 36px;
-  line-height: 32px;
-  padding: 0 8px;
-}
-
-#score li {
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-#scoreManage {
-  flex: none;
-  width: 62px;
-}
-
-#scoreManage input {
-  display: block;
-  width: 100%;
-  height: 36px;
-  margin-bottom: 6px;
+/* scoreboard: one block per team with its mindi and hands, then its players */
+.team {
+  margin-bottom: 10px;
+  padding: 8px;
   border: 2px solid var(--sand);
-  border-radius: 8px;
-  background: var(--field-bg);
-  color: var(--ink);
-  text-align: center;
+  border-radius: 10px;
+}
+
+.team:last-of-type {
+  margin-bottom: 0;
+}
+
+.team-head {
+  margin-bottom: 6px;
   font-size: 15px;
 }
 
-#scoreManage input:focus {
-  border-color: var(--accent);
-  outline: none;
+.team-head .dot {
+  margin-left: 0;
 }
 
-#send {
-  width: 100%;
-  margin-top: 8px;
+.team-score {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.team-score > div {
+  flex: 1;
+  padding: 6px 4px;
+  border-radius: 8px;
+  background: var(--row-bg);
+  text-align: center;
+}
+
+.team-score b {
+  display: block;
+  color: var(--accent);
+  font-size: 26px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-score small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.team .plist li:last-child {
+  margin-bottom: 0;
 }
 
 /* ---------- table ---------- */

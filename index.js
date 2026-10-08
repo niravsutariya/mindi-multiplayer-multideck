@@ -71,9 +71,22 @@ function purgeExpiredRooms() {
 var playerName = []; //{ player, roomCode, socketId } of everyone connected
 var live = {}; //live[room] = { timer, started, hidden }
 
+//Score per team: m = mindis (10s) won, h = hands won
+function newScore() {
+  return { A: { m: 0, h: 0 }, B: { m: 0, h: 0 } };
+}
+
 function liveState(room) {
   if (!live[room])
-    live[room] = { timer: null, started: false, hidden: null, trick: [], trickStart: 0, locked: false };
+    live[room] = {
+      timer: null,
+      started: false,
+      hidden: null,
+      trick: [],
+      trickStart: 0,
+      locked: false,
+      score: newScore(),
+    };
   return live[room];
 }
 
@@ -266,6 +279,8 @@ function startGame(room) {
   l.hidden = null; //no hidden trump card yet in this game
   l.trick = [];
   l.locked = false;
+  l.score = newScore(); //every new game starts from zero
+  io.in(room).emit("teamScore", l.score);
   io.in(room).emit("getUI");
 
   var deck = buildDeck(settings.decks);
@@ -336,6 +351,7 @@ io.on("connection", (socket) => {
     }
     socket.join(msg.roomCode);
     socket.emit("nameAccepted", msg.name);
+    socket.emit("teamScore", liveState(msg.roomCode).score);
     socket.name = msg.name;
     socket.roomCode = msg.roomCode;
     playerName.push({
@@ -417,8 +433,15 @@ io.on("connection", (socket) => {
     io.to(l.hidden.socketId).emit("hukamReturn", l.hidden.card);
   });
 
-  socket.on("sendScore", (data) => {
-    io.in(socket.roomCode).emit("recScore", data);
+  //The owner's screen works out who won each hand; the score is kept per team here
+  socket.on("handResult", (data) => {
+    var room = socket.roomCode;
+    var l = liveState(room);
+    if (!data || !room) return;
+    var team = data.team === 1 ? "B" : "A";
+    l.score[team].h += 1;
+    l.score[team].m += Math.max(0, Math.min(parseInt(data.mindis, 10) || 0, 40));
+    io.in(room).emit("teamScore", l.score);
   });
 
   socket.on("mindiHighlight", (data) => {
