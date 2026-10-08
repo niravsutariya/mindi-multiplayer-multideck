@@ -10,6 +10,8 @@
     <h6 class="legend">Game starts <%= autoStartSeconds %>s after the room is full, or when the owner presses Start.</h6>
     <span id="maxPlayers" hidden><%= maxPlayers %></span>
     <span id="decks" hidden><%= decks %></span>
+    <span id="mode" hidden><%= mode %></span>
+    <h6 class="room-meta">Trump: <b><%= mode === 'hide' ? 'Hide (hidden card)' : 'Katte (cut)' %></b></h6>
     <hr>
     <ul id="livedata" class="list-group"></ul>
     <hr>

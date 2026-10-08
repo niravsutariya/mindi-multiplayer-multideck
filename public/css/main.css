@@ -120,6 +120,49 @@ body {
   display: none;
 }
 
+/* Katte / Hide radio choice */
+.modes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+label.mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 2px solid #d9d2bb;
+  border-radius: 8px;
+  background: #fff;
+  color: #222;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+
+label.mode:has(input:checked) {
+  border-color: #b3202a;
+  background: #fff4f4;
+}
+
+label.mode input {
+  width: auto;
+  margin-top: 4px;
+  accent-color: #b3202a;
+}
+
+label.mode small {
+  display: block;
+  margin-top: 2px;
+  color: #7a745f;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .two {
   display: flex;
   gap: 12px;

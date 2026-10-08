@@ -43,10 +43,26 @@
             <input id="decks" type="number" name="decks" min="1" max="4" step="1" value="<%= decks %>" required>
           </div>
         </div>
+        <p id="dealHint" class="hint"></p>
+
+        <label>Trump mode</label>
+        <div class="modes">
+          <label class="mode">
+            <input type="radio" name="mode" value="katte" <%= mode === 'hide' ? '' : 'checked' %>>
+            <span><b>Katte</b> (cut)
+              <small>No hidden card. When a player can't follow suit, the first card of another suit they play becomes the trump.</small>
+            </span>
+          </label>
+          <label class="mode">
+            <input type="radio" name="mode" value="hide" <%= mode === 'hide' ? 'checked' : '' %>>
+            <span><b>Hide</b>
+              <small>The player who leads puts one card face down to set the trump. It is revealed when a player can't follow suit.</small>
+            </span>
+          </label>
+        </div>
         <% if (tab !== 'join' && error) { %>
         <p class="error"><%= error %></p>
         <% } %>
-        <p id="dealHint" class="hint"></p>
 
         <button class="btn primary" type="submit">Create Room</button>
       </form>

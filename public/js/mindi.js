@@ -7,6 +7,10 @@ const maxPlayers = parseInt(document.getElementById('maxPlayers').innerHTML,10);
 const decks = parseInt(document.getElementById('decks').innerHTML,10);
 const totalMindis = 4*decks;            //every deck has four 10s
 const MINDI_UNIT = 100;                 //score = hands + MINDI_UNIT * mindis
+const mode = document.getElementById('mode').innerHTML;   //'katte' (cut) or 'hide' (hidden trump card)
+//Hide mode: the leader puts one card face down, its suit is the secret trump
+var needHide = false;                   //true while I still have to choose the hidden card
+var hiddenSuit = null, hiddenEl = null; //my own face-down card (only I know it)
 if(admin=='true'){
   document.getElementById('start').disabled = true;
   document.getElementById('end').style.visibility = 'hidden';
@@ -189,6 +193,27 @@ socket.on('sendData',(data,e)=>{
           if(turn == username){
             let suit = _td.src.split("/").pop().split(".")[0];
             var suitIndex = suit.length - 1
+            //Hide mode: the leader first picks the face-down trump card
+            if(needHide){
+              Swal.fire({
+                title: 'Hide this card as trump?',
+                text: 'It goes face down. Nobody sees it until a player cannot follow suit.',
+                imageUrl: _td.src,
+                imageHeight: 200,
+                showCancelButton: true,
+                confirmButtonText: 'Yes, hide it'
+              }).then(function(result){
+                if(result.value && needHide){
+                  needHide = false;
+                  hiddenSuit = suit[suitIndex];
+                  hiddenEl = _td;
+                  counterSuit[hiddenSuit]--;        //this card is not in my playable hand now
+                  _td.style.visibility = 'hidden';
+                  socket.emit('hideTrump',hiddenSuit);
+                }
+              });
+              return;
+            }
             if(count>0){
               let check = document.getElementById('play0').src;
               check = check.split("/").pop().split(".")[0];
@@ -198,8 +223,12 @@ socket.on('sendData',(data,e)=>{
                 if(counterSuit[check[checkIndex]] != 0){
                   return;
                 }else{
-                  if(hukam=='')
-                    socket.emit('hukam',suit[suitIndex]);
+                  if(hukam==''){
+                    if(mode=='hide')
+                      socket.emit('revealTrump');            //hidden trump is shown
+                    else
+                      socket.emit('hukam',suit[suitIndex]);  //Katte: this cut sets the trump
+                  }
                 }
               }
             }
@@ -357,6 +386,9 @@ socket.on('clearBoard',()=>{
 function doit(){
   --totalCards;
   count = 0;
+  //Hide mode: if the trump was never revealed, the face-down card comes back for the last hand
+  if(mode=='hide' && hiddenSuit && totalCards==1)
+    socket.emit('revealTrump');
   if(admin=='true'){
     if(mindi){
       document.getElementById('add'+currentMax.player).value = 1 + MINDI_UNIT*mindisuit.length;
@@ -407,6 +439,9 @@ function clearEverything(){
   turn = "";
   unique = 0;
   hukam ='';
+  needHide = false;
+  hiddenSuit = null;
+  hiddenEl = null;
   cards = {
     'S':[],
     'D':[],
@@ -506,6 +541,23 @@ socket.on('hukamShow',(data)=>{
   document.getElementById('hukam').src = '/images/'+s;
 })
 
+//Hide mode: somebody placed the face-down card, nobody (except them) knows the suit
+socket.on('hukamHidden',(who)=>{
+  document.getElementById('hukam').src = '/images/red_back.png';
+  document.getElementById('snackbar').innerHTML = who + ' placed the hidden trump';
+  showToast();
+})
+
+//Hide mode: trump revealed, my face-down card comes back to my hand
+socket.on('hukamReturn',()=>{
+  if(hiddenEl){
+    hiddenEl.style.visibility = 'visible';
+    counterSuit[hiddenSuit]++;
+  }
+  hiddenSuit = null;
+  hiddenEl = null;
+})
+
 function endGame(){
   socket.emit('clearAll');
 }
@@ -556,9 +608,18 @@ socket.on('firstTurn',(card1,card2,index)=>{
     turn = playerNames[1];
     s = "TeamB will start the game"
   }
+  //Hide mode: the player who leads chooses the face-down trump card first
+  needHide = (mode=='hide' && turn==username);
   swal.fire({
     title: s,
     html:"<div class=row><div class=col my-auto><img src='/images/"+card1.name+"' height=\"200px\" width=\"150px\"></div><div class=col my-auto><img src='/images/"+card2.name+"' height=\"200px\" width=\"150px\"></div></div>  <br> <div class=row><div class=col my-auto>Team A</div><div class=col my-auto>Team B</div></div>",
+  }).then(function(){
+    if(needHide){
+      Swal.fire({
+        title: 'You lead the first hand',
+        text: 'Click one card from your hand to place it face down. Its suit is the hidden trump.'
+      });
+    }
   });
   if(admin=='true')
     socket.emit('turn',turn,true)

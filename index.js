@@ -20,6 +20,8 @@ var MIN_PLAYERS = 4;
 var MAX_PLAYERS = 10;
 var MIN_DECKS = 1;
 var MAX_DECKS = 4;
+//Trump (hukam) modes: "katte" = first cut sets the trump, "hide" = hidden face-down card
+var MODES = ["katte", "hide"];
 var AUTO_START_SECONDS = 10; //game starts by itself this long after the room is full
 var ROOM_TTL_MS = 30 * 24 * 60 * 60 * 1000; //saved rooms expire after 30 days unused
 
@@ -29,7 +31,7 @@ var ROOM_TTL_MS = 30 * 24 * 60 * 60 * 1000; //saved rooms expire after 30 days u
 var DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 var ROOMS_FILE = path.join(DATA_DIR, "rooms.json");
 
-//rooms["123456"] = { maxPlayers, decks, createdAt, lastUsed }
+//rooms["123456"] = { maxPlayers, decks, mode, createdAt, lastUsed }
 var rooms = loadRooms();
 purgeExpiredRooms();
 
@@ -67,11 +69,16 @@ function purgeExpiredRooms() {
 
 //Live (not saved) state
 var playerName = []; //{ player, roomCode, socketId } of everyone connected
-var live = {}; //live[room] = { timer, started }
+var live = {}; //live[room] = { timer, started, hidden }
 
 function liveState(room) {
-  if (!live[room]) live[room] = { timer: null, started: false };
+  if (!live[room]) live[room] = { timer: null, started: false, hidden: null };
   return live[room];
+}
+
+//Rooms saved before modes existed were all Katte
+function modeOf(room) {
+  return room && room.mode === "hide" ? "hide" : "katte";
 }
 
 function socketsIn(room) {
@@ -98,7 +105,7 @@ function renderMain(res, opts) {
   res.render(
     "main",
     Object.assign(
-      { error: "", tab: "create", code: "", players: 4, decks: 1 },
+      { error: "", tab: "create", code: "", players: 4, decks: 1, mode: "katte" },
       opts,
     ),
   );
@@ -141,6 +148,7 @@ app.post("/joinroom", (req, res) => {
 app.post("/joingame", (req, res) => {
   var players = parseInt(req.body.player, 10);
   var decks = parseInt(req.body.decks, 10);
+  var mode = MODES.includes(req.body.mode) ? req.body.mode : "katte";
   var error = "";
   if (
     !(players >= MIN_PLAYERS && players <= MAX_PLAYERS) ||
@@ -159,6 +167,7 @@ app.post("/joingame", (req, res) => {
       error: error,
       players: players || 4,
       decks: decks || 1,
+      mode: mode,
     });
 
   purgeExpiredRooms();
@@ -166,6 +175,7 @@ app.post("/joingame", (req, res) => {
   rooms[room] = {
     maxPlayers: players,
     decks: decks,
+    mode: mode,
     createdAt: Date.now(),
     lastUsed: Date.now(),
   };
@@ -207,6 +217,7 @@ app.get("/:id(\\d{6})", (req, res) => {
       admin: inRoom == 0,
       maxPlayers: room.maxPlayers,
       decks: room.decks,
+      mode: modeOf(room),
       autoStartSeconds: AUTO_START_SECONDS,
     });
   } else res.status(404).render("notfound");
@@ -251,6 +262,7 @@ function startGame(room) {
     l.timer = null;
   }
   l.started = true;
+  l.hidden = null; //no hidden trump card yet in this game
   io.in(room).emit("getUI");
 
   var deck = buildDeck(settings.decks);
@@ -323,8 +335,30 @@ io.on("connection", (socket) => {
     io.in(socket.roomCode).emit("getUI");
   });
 
+  //Katte: the suit of the first cut is the trump and is shown to everyone
   socket.on("hukam", (data) => {
     io.in(socket.roomCode).emit("hukamShow", data);
+  });
+
+  //Hide: the first player puts a card face down. Only the server knows its suit.
+  socket.on("hideTrump", (suit) => {
+    var room = socket.roomCode;
+    var l = liveState(room);
+    if (modeOf(rooms[room]) !== "hide" || l.hidden) return;
+    if (["S", "H", "D", "C"].indexOf(suit) === -1) return;
+    l.hidden = { suit: suit, socketId: socket.id, revealed: false };
+    io.in(room).emit("hukamHidden", socket.name);
+  });
+
+  //Hide: someone can't follow suit (or it's the last hand) so the trump is revealed
+  //and the face-down card goes back to its owner's hand
+  socket.on("revealTrump", () => {
+    var room = socket.roomCode;
+    var l = liveState(room);
+    if (!l.hidden || l.hidden.revealed) return;
+    l.hidden.revealed = true;
+    io.in(room).emit("hukamShow", l.hidden.suit);
+    io.to(l.hidden.socketId).emit("hukamReturn");
   });
 
   socket.on("sendScore", (data) => {
@@ -361,6 +395,7 @@ io.on("connection", (socket) => {
     //The room stays saved; the game just resets until everyone is back
     cancelCountdown(room);
     liveState(room).started = false;
+    liveState(room).hidden = null;
     io.in(room).emit("player", playerName);
     io.in(room).emit("clearEverything");
   });
