@@ -457,6 +457,7 @@ function clearEverything(){
     if(caption) caption.innerHTML = '0/'+decks;
   });
   document.getElementById('hukam').src = '/images/NA.png';
+  setHukamBox(false);
 
 
   if(admin=='true'){
@@ -527,6 +528,12 @@ socket.on('clearEverything',()=>{
   clearEverything();
 })
 
+//The trump box stays hidden until the trump is final
+function setHukamBox(show){
+  var box = document.querySelector('.hukam-box');
+  if(box) box.classList.toggle('show', show);
+}
+
 socket.on('hukamShow',(data)=>{
   hukam = data;
   var s;
@@ -539,11 +546,13 @@ socket.on('hukamShow',(data)=>{
   if(hukam=='D')
     s = 'diamond.png'
   document.getElementById('hukam').src = '/images/'+s;
+  setHukamBox(true);   //trump is final now
 })
 
 //Hide mode: somebody placed the face-down card, nobody (except them) knows the suit
 socket.on('hukamHidden',(who)=>{
   document.getElementById('hukam').src = '/images/red_back.png';
+  setHukamBox(false);  //hidden trump: nothing to show until it is revealed
   document.getElementById('snackbar').innerHTML = who + ' placed the hidden trump';
   showToast();
 })

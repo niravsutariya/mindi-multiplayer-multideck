@@ -374,7 +374,7 @@ button.chip {
   top: 8px;
   left: 8px;
   z-index: 3;
-  display: flex;
+  display: none;
   flex-direction: column;
   align-items: center;
   gap: 3px;
@@ -387,6 +387,11 @@ button.chip {
   font-weight: 800;
   letter-spacing: 1px;
   text-transform: uppercase;
+}
+
+/* shown only once the trump suit is final */
+.hukam-box.show {
+  display: flex;
 }
 
 #hukam {
