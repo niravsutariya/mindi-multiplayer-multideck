@@ -7,6 +7,7 @@
   <div class="left">
     <%- include('partials/room-info') %>
     <h6 class="room-meta"><%= maxPlayers %> players &middot; <%= decks %> deck<%= decks > 1 ? 's' : '' %></h6>
+    <h6 class="legend">Game starts <%= autoStartSeconds %>s after the room is full, or when the owner presses Start.</h6>
     <span id="maxPlayers" hidden><%= maxPlayers %></span>
     <span id="decks" hidden><%= decks %></span>
     <hr>
@@ -57,6 +58,7 @@
     </div>
     <% } %>
 
+    <div id="countdown" style="display:none"></div>
     <div id="playCorner"></div>
     <div class="container" style="position:absolute;bottom:20px;left:10px">
       <h6>Hukam</h6>

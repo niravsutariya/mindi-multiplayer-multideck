@@ -1,6 +1,7 @@
 //Required files call up
 var express = require("express");
 var path = require("path");
+var fs = require("fs");
 var socket = require("socket.io");
 var app = express();
 const bodyParser = require("body-parser");
@@ -14,30 +15,83 @@ app.use(bodyParser.json());
 const server = http.createServer(app);
 const io = socket(server);
 
-//Defining global variables
-var roomCode = [];
-var playerName = [];
-var gameType = [];
-var maxCount = [];
-var deckCount = [];
-var playerCount = [];
+//Game settings
+var MIN_PLAYERS = 4;
+var MAX_PLAYERS = 10;
+var MIN_DECKS = 1;
+var MAX_DECKS = 4;
+var AUTO_START_SECONDS = 10; //game starts by itself this long after the room is full
+var ROOM_TTL_MS = 30 * 24 * 60 * 60 * 1000; //saved rooms expire after 30 days unused
+
+//---------------------------------------------------------------------------
+//Saved rooms (plain text/JSON file, so a room can be joined again any time)
+//---------------------------------------------------------------------------
+var DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+var ROOMS_FILE = path.join(DATA_DIR, "rooms.json");
+
+//rooms["123456"] = { maxPlayers, decks, createdAt, lastUsed }
+var rooms = loadRooms();
+purgeExpiredRooms();
+
+function loadRooms() {
+  try {
+    var data = JSON.parse(fs.readFileSync(ROOMS_FILE, "utf8"));
+    return data && typeof data === "object" ? data : {};
+  } catch (e) {
+    return {}; //no file yet (or unreadable) - start fresh
+  }
+}
+
+function saveRooms() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    var tmp = ROOMS_FILE + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(rooms, null, 2));
+    fs.renameSync(tmp, ROOMS_FILE);
+  } catch (e) {
+    console.log("Could not save rooms:", e.message);
+  }
+}
+
+function purgeExpiredRooms() {
+  var now = Date.now();
+  var changed = false;
+  Object.keys(rooms).forEach(function (code) {
+    if (now - (rooms[code].lastUsed || rooms[code].createdAt || 0) > ROOM_TTL_MS) {
+      delete rooms[code];
+      changed = true;
+    }
+  });
+  if (changed) saveRooms();
+}
+
+//Live (not saved) state
+var playerName = []; //{ player, roomCode, socketId } of everyone connected
+var live = {}; //live[room] = { timer, started }
+
+function liveState(room) {
+  if (!live[room]) live[room] = { timer: null, started: false };
+  return live[room];
+}
+
+function socketsIn(room) {
+  return playerName
+    .filter(function (p) {
+      return p.roomCode == room;
+    })
+    .map(function (p) {
+      return p.socketId;
+    });
+}
+
+//---------------------------------------------------------------------------
+//Pages
+//---------------------------------------------------------------------------
 
 //Main page render
 app.get("/", (req, res) => {
   renderMain(res);
 });
-
-//Generates a short, easy to type room code (no confusing chars like 0/O, 1/I)
-function generateRoomCode() {
-  var chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  var code;
-  do {
-    code = "";
-    for (var k = 0; k < 6; ++k)
-      code += chars[Math.floor(Math.random() * chars.length)];
-  } while (roomCode.indexOf(code) !== -1);
-  return code;
-}
 
 //Renders the main page with sensible defaults
 function renderMain(res, opts) {
@@ -50,18 +104,31 @@ function renderMain(res, opts) {
   );
 }
 
+//Room codes are 6 digit numbers (never starting with 0)
+function generateRoomCode() {
+  var code;
+  do {
+    code = String(100000 + Math.floor(Math.random() * 900000));
+  } while (rooms[code]);
+  return code;
+}
+
 //Handle join room request (asks for room code on main page)
 app.post("/joinroom", (req, res) => {
-  var code = String(req.body.code || "")
-    .trim()
-    .toUpperCase();
-  if (!roomCode.includes(code))
+  var code = String(req.body.code || "").replace(/\D/g, "");
+  if (code.length !== 6)
+    return renderMain(res, {
+      error: "Room code is 6 digits.",
+      tab: "join",
+      code: code,
+    });
+  if (!rooms[code])
     return renderMain(res, {
       error: "Room not found. Check the code and try again.",
       tab: "join",
       code: code,
     });
-  if (playerCount[code] >= maxCount[code])
+  if (socketsIn(code).length >= rooms[code].maxPlayers)
     return renderMain(res, {
       error: "This room is already full.",
       tab: "join",
@@ -69,12 +136,6 @@ app.post("/joinroom", (req, res) => {
     });
   res.redirect("/" + code);
 });
-
-//Limits for creating a room
-var MIN_PLAYERS = 4;
-var MAX_PLAYERS = 10;
-var MIN_DECKS = 1;
-var MAX_DECKS = 4;
 
 //Handle create room request (Mindi only)
 app.post("/joingame", (req, res) => {
@@ -100,12 +161,15 @@ app.post("/joingame", (req, res) => {
       decks: decks || 1,
     });
 
+  purgeExpiredRooms();
   var room = generateRoomCode();
-  roomCode.push(room);
-  maxCount[room] = players;
-  deckCount[room] = decks;
-  playerCount[room] = 0;
-  gameType[room] = "MindiCoat";
+  rooms[room] = {
+    maxPlayers: players,
+    decks: decks,
+    createdAt: Date.now(),
+    lastUsed: Date.now(),
+  };
+  saveRooms();
   res.redirect("/" + room);
 });
 
@@ -132,74 +196,111 @@ function buildDeck(decks) {
   return deck;
 }
 
-//Creates the room
-app.get("/:id", (req, res) => {
-  var id = String(req.params.id).toUpperCase();
-  var found = roomCode.find((e) => e == id);
-  if (found && playerCount[id] < maxCount[id]) {
-    var admin;
-    if (playerCount[id] == 0) admin = true;
-    else admin = false;
-    if (gameType[id] == "MindiCoat")
-      res.render("mindi", {
-        roomCode: id,
-        admin: admin,
-        maxPlayers: maxCount[id],
-        decks: deckCount[id],
-      });
-    else if (gameType[id] == "Judgement")
-      res.render("play", {
-        roomCode: id,
-        admin: admin,
-        gameType: gameType[id],
-      });
-    else res.render("declare", { roomCode: id, admin: admin });
-  } else res.render("notfound");
+//Opens a saved room. The first player in an empty room is the owner (admin)
+app.get("/:id(\\d{6})", (req, res) => {
+  var id = req.params.id;
+  var room = rooms[id];
+  var inRoom = socketsIn(id).length;
+  if (room && inRoom < room.maxPlayers) {
+    res.render("mindi", {
+      roomCode: id,
+      admin: inRoom == 0,
+      maxPlayers: room.maxPlayers,
+      decks: room.decks,
+      autoStartSeconds: AUTO_START_SECONDS,
+    });
+  } else res.status(404).render("notfound");
 });
 
+//---------------------------------------------------------------------------
+//Starting a game
+//---------------------------------------------------------------------------
+
+//Stops the "game starts in N seconds" timer of a room
+function cancelCountdown(room) {
+  var l = liveState(room);
+  if (l.timer) {
+    clearInterval(l.timer);
+    l.timer = null;
+    io.in(room).emit("countdownCancel");
+  }
+}
+
+//When the room is full the game starts by itself after a few seconds
+function beginCountdown(room) {
+  var l = liveState(room);
+  if (l.timer || l.started) return;
+  var left = AUTO_START_SECONDS;
+  io.in(room).emit("countdown", left);
+  l.timer = setInterval(function () {
+    left--;
+    if (left <= 0) startGame(room);
+    else io.in(room).emit("countdown", left);
+  }, 1000);
+}
+
+//Deals a new game. Only works when the room is full.
+function startGame(room) {
+  var settings = rooms[room];
+  var sockets = socketsIn(room);
+  if (!settings || sockets.length !== settings.maxPlayers) return false;
+
+  var l = liveState(room);
+  if (l.timer) {
+    clearInterval(l.timer);
+    l.timer = null;
+  }
+  l.started = true;
+  io.in(room).emit("getUI");
+
+  var deck = buildDeck(settings.decks);
+  for (var k = 0; k < 5; ++k) shuffle(deck);
+  while (deck[0].weight == deck[1].weight) shuffle(deck);
+
+  var index = Math.floor(Math.random() * sockets.length);
+  io.in(room).emit("firstTurn", deck[0], deck[1], index);
+
+  //Cards that can't be dealt equally are dropped (lowest cards first, never a mindi)
+  var perPlayer = Math.floor(deck.length / sockets.length);
+  var leftover = deck.length - perPlayer * sockets.length;
+  if (leftover > 0) {
+    deck.sort((a, b) => a.weight - b.weight);
+    deck.splice(0, leftover);
+  }
+  for (var k = 0; k < 5; ++k) shuffle(deck);
+  for (var c = 0; c < perPlayer * sockets.length; ++c) {
+    io.to(sockets[c % sockets.length]).emit("sendData", deck[c], perPlayer);
+  }
+  return true;
+}
+
+//---------------------------------------------------------------------------
 //Socket Operation
+//---------------------------------------------------------------------------
 io.on("connection", (socket) => {
   console.log("Connected");
 
   socket.on("name", (msg) => {
+    var room = rooms[msg.roomCode];
+    if (!room || socketsIn(msg.roomCode).length >= room.maxPlayers) return;
     socket.join(msg.roomCode);
     socket.name = msg.name;
     socket.roomCode = msg.roomCode;
-    playerCount[msg.roomCode]++;
     playerName.push({
       player: msg.name,
       roomCode: msg.roomCode,
       socketId: socket.id,
     });
+    room.lastUsed = Date.now();
+    saveRooms();
     io.in(msg.roomCode).emit("player", playerName);
+    if (socketsIn(msg.roomCode).length === room.maxPlayers)
+      beginCountdown(msg.roomCode);
   });
 
+  //Owner pressed the start button (works during the countdown too)
   socket.on("start", () => {
-    var room = socket.roomCode;
-    var sockets = [];
-    for (var p = 0; p < playerName.length; ++p) {
-      if (playerName[p].roomCode == room) sockets.push(playerName[p].socketId);
-    }
-    if (sockets.length === 0) return;
-
-    var deck = buildDeck(deckCount[room] || 1);
-    for (var k = 0; k < 5; ++k) shuffle(deck);
-    while (deck[0].weight == deck[1].weight) shuffle(deck);
-
-    var index = Math.floor(Math.random() * sockets.length);
-    io.in(room).emit("firstTurn", deck[0], deck[1], index);
-
-    //Cards that can't be dealt equally are dropped (lowest cards first, never a mindi)
-    var perPlayer = Math.floor(deck.length / sockets.length);
-    var leftover = deck.length - perPlayer * sockets.length;
-    if (leftover > 0) {
-      deck.sort((a, b) => a.weight - b.weight);
-      deck.splice(0, leftover);
-    }
-    for (var k = 0; k < 5; ++k) shuffle(deck);
-    for (var c = 0; c < perPlayer * sockets.length; ++c) {
-      io.to(sockets[c % sockets.length]).emit("sendData", deck[c], perPlayer);
-    }
+    startGame(socket.roomCode);
   });
 
   socket.on("turn", (data, toast) => {
@@ -210,7 +311,7 @@ io.on("connection", (socket) => {
     io.in(socket.roomCode).emit("cardMsg", {
       username: username,
       data: data,
-      maxCount: playerCount[socket.roomCode],
+      maxCount: socketsIn(socket.roomCode).length,
     });
   });
 
@@ -252,17 +353,22 @@ io.on("connection", (socket) => {
 
   socket.on("disconnect", () => {
     console.log("user disconnected");
-    var index;
-    for (index = 0; index < playerName.length; ++index) {
-      if (playerName[index].player == socket.name) break;
-    }
-    playerName.splice(index, 1);
-    playerCount[socket.roomCode]--;
-    if (playerCount[socket.roomCode] == 0)
-      roomCode.splice(roomCode.indexOf(socket.roomCode), 1);
-    io.in(socket.roomCode).emit("player", playerName);
-    io.in(socket.roomCode).emit("clearEverything");
+    var room = socket.roomCode;
+    if (!room) return; //never entered a name
+    var index = playerName.findIndex((p) => p.socketId == socket.id);
+    if (index !== -1) playerName.splice(index, 1);
+
+    //The room stays saved; the game just resets until everyone is back
+    cancelCountdown(room);
+    liveState(room).started = false;
+    io.in(room).emit("player", playerName);
+    io.in(room).emit("clearEverything");
   });
+});
+
+//Anything else is a 404
+app.use((req, res) => {
+  res.status(404).render("notfound");
 });
 
 //Shuffle the cards

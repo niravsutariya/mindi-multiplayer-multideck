@@ -67,6 +67,7 @@ var socket = io.connect();
 const { value: name } = await Swal.fire({
   title: 'Enter your name',
   input: 'text',
+  inputValue: readLocal('mindiName') || '',   //remembered from last time
   allowOutsideClick: false,
   inputPlaceholder: 'Please enter your name',
   inputValidator: (value) => {
@@ -75,9 +76,35 @@ const { value: name } = await Swal.fire({
     }
   }
 })
+//Remember name and room in this browser so it is quick to come back
+writeLocal('mindiName', name);
+writeLocal('mindiLastRoom', roomCode);
 socket.emit('name',{name:name,roomCode:roomCode})
 username = name;
 })()
+
+//localStorage can be blocked (private mode), so never let it break the game
+function readLocal(key){
+  try{ return window.localStorage.getItem(key); }catch(e){ return null; }
+}
+function writeLocal(key,value){
+  try{ window.localStorage.setItem(key,value); }catch(e){}
+}
+
+//Owner start button text / countdown banner
+var countdownBox = document.getElementById('countdown');
+function showCountdown(seconds){
+  countdownBox.innerHTML = 'All players have joined!<br>Game starts in <b>'+seconds+'</b>'+
+    (admin=='true' ? '<br><small>or press Start Now</small>' : '');
+  countdownBox.style.display = 'block';
+  if(admin=='true') document.getElementById('start').innerHTML = 'Start Now';
+}
+function hideCountdown(){
+  countdownBox.style.display = 'none';
+  if(admin=='true') document.getElementById('start').innerHTML = 'Start New Game';
+}
+socket.on('countdown',showCountdown);
+socket.on('countdownCancel',hideCountdown);
 
 
 //Whenever new player is added
@@ -133,14 +160,8 @@ socket.on('player',playerList =>{
 
 //Start fuction (only for admin) to start the game
 function start(){
-
-  document.getElementById('start').style.visibility = 'hidden'
-  if(admin=='true')
-  {
-    document.getElementById('end').style.visibility = 'visible';
-  }
-  socket.emit('showUI');
-  socket.emit('start');   //server deals equally from the room's decks
+  //Server checks the room is full, shows the table ('getUI') and deals from the room's decks
+  socket.emit('start');
 }
 
 //This method will be called whenever cards are received.
@@ -497,7 +518,13 @@ function showToast(){
   },3000);
 }
 
+//Sent by the server whenever a game starts (owner button or automatic start)
 socket.on('getUI',()=>{
+  hideCountdown();
+  if(admin=='true'){
+    document.getElementById('start').style.visibility = 'hidden';
+    document.getElementById('end').style.visibility = 'visible';
+  }
   for(i=0;i<playerNames.length;++i){
     if(playerNames[i]==username)
       break;

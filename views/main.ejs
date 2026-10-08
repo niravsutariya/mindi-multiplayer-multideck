@@ -54,11 +54,11 @@
       <!-- Join room -->
       <form id="joinForm" class="form <%= tab === 'join' ? '' : 'hidden' %>" method="POST" action="/joinroom">
         <label for="code">Room code</label>
-        <input id="code" type="text" name="code" value="<%= code %>" maxlength="12" placeholder="e.g. K7M2QX" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <input id="code" type="text" name="code" value="<%= code %>" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 digit code" autocomplete="off" spellcheck="false" title="Enter the 6 digit room code" required>
         <% if (error) { %>
-        <p class="error"><%= error %></p>
+        <p id="joinHint" class="error"><%= error %></p>
         <% } else { %>
-        <p class="hint">Ask the host for the room code.</p>
+        <p id="joinHint" class="hint">Ask the host for the 6 digit room code.</p>
         <% } %>
 
         <button class="btn primary" type="submit">Join Room</button>
@@ -107,9 +107,19 @@
       decks.addEventListener('input', updateHint);
       updateHint();
 
+      // Room code is digits only
       code.addEventListener('input', function () {
-        code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        code.value = code.value.replace(/\D/g, '').slice(0, 6);
       });
+
+      // Bring back the last room played in this browser
+      try {
+        var last = window.localStorage.getItem('mindiLastRoom');
+        if (last && !code.value) {
+          code.value = last;
+          document.getElementById('joinHint').textContent = 'Your last room. Press Join Room to go back to it.';
+        }
+      } catch (e) {}
     })();
   </script>
 </body>
