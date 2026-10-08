@@ -455,6 +455,8 @@ function clearEverything(){
   unique = 0;
   hukam ='';
   heldBack = false;
+  var flying = document.querySelectorAll('.reveal-card');
+  for(var f=0;f<flying.length;++f) flying[f].parentNode.removeChild(flying[f]);
   cards = {
     'S':[],
     'D':[],
@@ -569,6 +571,42 @@ socket.on('hukamHidden',()=>{
   document.getElementById('snackbar').innerHTML = 'A card is hidden as the trump. It shows when a player can\'t follow suit.';
   showToast();
 })
+
+//Hide mode: the hidden card is revealed. It flies from the Hukam box to the middle of the table,
+//turns face up, stays a few seconds and then disappears.
+socket.on('hiddenReveal',(card)=>{
+  showRevealedTrump(card);
+})
+
+function showRevealedTrump(card){
+  var felt = document.querySelector('.felt').getBoundingClientRect();
+  var from = document.getElementById('hukam').getBoundingClientRect();
+  if(!from.width)                                  //Hukam box not visible: start from the table corner
+    from = {left: felt.left, top: felt.top, width: 36, height: 36};
+  var trickW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--trick-w')) || 70;
+  var w = Math.round(trickW*1.5), h = Math.round(w*1.333);
+  var startW = Math.max(from.width, 24), startH = Math.round(startW*1.333);
+
+  var box = document.createElement('div');
+  box.className = 'reveal-card';
+  box.innerHTML = '<div class="flip"><img class="back" src="/images/red_back.png" alt="">'+
+                  '<img class="front" src="/images/'+card.name+'" alt="Hidden trump card"></div>';
+  box.style.left = from.left+'px';
+  box.style.top = from.top+'px';
+  box.style.width = startW+'px';
+  box.style.height = startH+'px';
+  document.body.appendChild(box);
+  box.getBoundingClientRect();                     //start position is painted before it moves
+
+  box.style.left = Math.round(felt.left + felt.width/2 - w/2)+'px';
+  box.style.top = Math.round(felt.top + felt.height/2 - h/2)+'px';
+  box.style.width = w+'px';
+  box.style.height = h+'px';
+
+  setTimeout(function(){ box.firstChild.classList.add('turned'); }, 750);   //turns face up
+  setTimeout(function(){ box.classList.add('out'); }, 750+600+2400);        //a few seconds in the middle
+  setTimeout(function(){ if(box.parentNode) box.parentNode.removeChild(box); }, 750+600+2400+500);
+}
 
 //Hide mode: the system kept one of MY dealt cards face down. It counts as part of my hand.
 socket.on('hiddenHeld',()=>{

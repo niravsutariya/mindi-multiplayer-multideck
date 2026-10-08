@@ -363,6 +363,8 @@ io.on("connection", (socket) => {
     var l = liveState(room);
     if (!l.hidden || l.hidden.revealed) return;
     l.hidden.revealed = true;
+    //everyone sees the hidden card fly out of the Hukam box before the suit is shown
+    io.in(room).emit("hiddenReveal", { name: l.hidden.card.name, suit: l.hidden.suit });
     io.in(room).emit("hukamShow", l.hidden.suit);
     io.to(l.hidden.socketId).emit("hukamReturn", l.hidden.card);
   });
