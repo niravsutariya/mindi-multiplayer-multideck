@@ -1,0 +1,137 @@
+body, html {
+  height: 100%;
+  margin: 0;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.img {
+  background-image: url("/images/back.jpg");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+
+.left {
+  height: 100%;
+  width: 20%;
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  overflow-x: hidden;
+  padding-top: 20px;
+  left: 0;
+  background-color:lightgray;
+}
+h2,h5{
+  text-align: center;
+  color: black;
+}
+[id="player1"],[id="player2"],[id="player3"],[id="player4"]{
+  margin-left: 20px;;
+  color:black;
+}
+ul{
+  color: black;
+  text-align: center;
+  font-size: 18px;
+}
+.container{
+  align-items: center;
+  left: -50%;
+}
+.right {
+  height: 100%;
+  width: 80%;
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  overflow-x: hidden;
+  padding-top: 20px;
+  right: 0;
+  background-color: white;
+  background-image: url('/images/table.png'); 
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+#imgStack>img:hover{
+  transform: translateY(-30px);
+  cursor: pointer;
+}
+
+.left .container{
+  bottom: 10px;
+  left: 10px;
+  position: absolute;
+  width: 90%;
+  border: solid 5px black;
+  align-items: center;
+}
+.left .container .row .col ul{
+  text-decoration: none;
+  list-style-type: none;
+  margin-bottom: 5px;
+}
+hr{
+  border-top: 1px solid black;;
+}
+
+input[type=number] {
+  width: 100%;
+  height:27px;
+}
+
+#send{
+  margin:10px;
+  align-items: center;
+  left: 50%;
+}
+button{
+  margin:5px;
+}
+
+#snackbar {
+  visibility: hidden; /* Hidden by default. Visible on click */
+  min-width: 250px; /* Set a default minimum width */
+  margin-left: -125px; /* Divide value of min-width by 2 */
+  background-color: #333; /* Black background color */
+  color: #fff; /* White text color */
+  text-align: center; /* Centered text */
+  border-radius: 2px; /* Rounded borders */
+  padding: 16px; /* Padding */
+  position: fixed; /* Sit on top of the screen */
+  z-index: 1; /* Add a z-index if needed */
+  left: 50%; /* Center the snackbar */
+  bottom: 30px; /* 30px from the bottom */
+}
+
+/* Show the snackbar when clicking on a button (class added with JavaScript) */
+#snackbar.show {
+  visibility: visible; /* Show the snackbar */
+  /* Add animation: Take 0.5 seconds to fade in and out the snackbar.
+  However, delay the fade out process for 2.5 seconds */
+  -webkit-animation: fadein 0.5s, fadeout 0.5s 2.5s;
+  animation: fadein 0.5s, fadeout 0.5s 2.5s;
+}
+
+/* Animations to fade the snackbar in and out */
+@-webkit-keyframes fadein {
+  from {bottom: 0; opacity: 0;}
+  to {bottom: 30px; opacity: 1;}
+}
+
+@keyframes fadein {
+  from {bottom: 0; opacity: 0;}
+  to {bottom: 30px; opacity: 1;}
+}
+
+@-webkit-keyframes fadeout {
+  from {bottom: 30px; opacity: 1;}
+  to {bottom: 0; opacity: 0;}
+}
+
+@keyframes fadeout {
+  from {bottom: 30px; opacity: 1;}
+  to {bottom: 0; opacity: 0;}
+}
