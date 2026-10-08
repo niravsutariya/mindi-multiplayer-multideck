@@ -173,6 +173,35 @@ function start(){
   socket.emit('start');
 }
 
+//Overlaps the cards of my hand so they fit the screen (more overlap for big multi-deck hands).
+//Also runs whenever the screen size changes, e.g. when the phone is rotated.
+function layoutHand(){
+  var imgStack = document.getElementById('imgStack');
+  if(!imgStack) return;
+  var imgs = imgStack.getElementsByTagName('img');
+  if(imgs.length == 0) return;
+  var cardW = imgs[0].getBoundingClientRect().width || 120;
+  var handWidth = Math.min(imgStack.parentElement.clientWidth - 24, 1000);
+  var n = Math.max(imgs.length, expectedCards || 0);
+  var step = Math.max(18, Math.min(cardW*0.5, Math.floor((handWidth - cardW)/Math.max(n-1,1))));
+  for(var k=0;k<imgs.length;++k)
+    imgs[k].style.marginLeft = (k==0 ? 0 : -(cardW - step))+"px";
+}
+
+var layoutTimer = null;
+function layoutHandSoon(){
+  clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(layoutHand, 120);
+}
+window.addEventListener('resize', layoutHandSoon);
+window.addEventListener('orientationchange', function(){
+  layoutHandSoon();
+  setTimeout(layoutHand, 500);      //some phones report the new size late
+});
+if(window.ResizeObserver){
+  new ResizeObserver(layoutHandSoon).observe(document.getElementById('imgStack').parentElement);
+}
+
 //This method will be called whenever cards are received.
 socket.on('sendData',(data,e)=>{
   expectedCards = e;
@@ -187,11 +216,7 @@ socket.on('sendData',(data,e)=>{
   elem.setAttribute("width", "150");
   elem.setAttribute('id',unique);
   imgStack.appendChild(elem);
-  //Overlap cards more when the hand is big (multiple decks) so it still fits on screen
-  var cardW = elem.offsetWidth || 120;
-  var handWidth = Math.min(imgStack.parentElement.clientWidth - 24, 1000);
-  var step = Math.max(18, Math.min(cardW*0.5, Math.floor((handWidth - cardW)/Math.max(expectedCards-1,1))));
-  document.getElementById(unique).style.marginLeft = (unique==0 ? 0 : -(cardW - step))+"px";
+  layoutHand();
   td = document.getElementById(unique);
   if (typeof window.addEventListener === 'function'){
     (function (_td) {

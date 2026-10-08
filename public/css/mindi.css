@@ -69,6 +69,8 @@ body.game {
   flex-direction: column;
   overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);    /* keeps the notch off the buttons in landscape */
+  padding-right: env(safe-area-inset-right);
 }
 
 /* the table and cards cannot be selected, dragged or long-pressed to save */
@@ -175,7 +177,6 @@ body.game textarea {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
   padding: 8px 12px;
   background: var(--bar-bg);
   border-bottom: 2px solid rgba(246, 211, 101, 0.55);
@@ -230,6 +231,23 @@ button.chip {
 .chip.icon-btn,
 .btn.icon-btn {
   padding: 0;
+}
+
+/* Safari shrinks flex items: keep every top bar item at its own size so icons never overlap */
+.topbar > * {
+  flex: none;
+}
+
+.topbar > * + * {
+  margin-left: 8px;      /* instead of gap, which older Safari ignores in flex */
+}
+
+.topbar > .brand {
+  margin-right: auto;
+}
+
+.topbar > .brand + * {
+  margin-left: 0;
 }
 
 .icon-btn svg {
