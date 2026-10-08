@@ -3,11 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#072b1a">
   <title>Mindi - Multiplayer Card Game</title>
+  <script src="/js/theme.js"></script>
   <link rel="icon" href="/images/back_cards-07.png">
   <link rel="stylesheet" href="/css/main.css">
 </head>
 <body>
+  <%- include('partials/theme-toggle', { cls: 'theme-fab' }) %>
   <main class="table">
     <div class="mindis">
       <img class="m1" src="/images/10S.png" alt="10 of spades">

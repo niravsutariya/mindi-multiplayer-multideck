@@ -1,23 +1,20 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <title>Card Game</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#072b1a">
+  <title>Mindi - Page not found</title>
   <link rel="icon" href="/images/back_cards-07.png">
-  <style>
-    body {
-      background-color: grey;
-      align-items: center;
-      justify-content: center;
-    }
-    h1 {
-      position: fixed;
-      top: 40%;
-      left: 35%;
-      font-size: 40px;
-    }
-  </style>
+  <link rel="stylesheet" href="/css/main.css">
+  <script src="/js/theme.js"></script>
 </head>
 <body>
-  <h1>404 PAGE NOT FOUND</h1>
+  <%- include('partials/theme-toggle', { cls: 'theme-fab' }) %>
+  <main class="table">
+    <h1 class="title">404</h1>
+    <p class="tagline">Page not found</p>
+    <a class="btn primary" style="width:auto;display:inline-block;text-decoration:none;padding:13px 28px" href="/">Back to Mindi</a>
+  </main>
 </body>
 </html>
