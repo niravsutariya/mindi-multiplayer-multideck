@@ -49,6 +49,7 @@ var turn,username,myrank,count = 0,totalCards=0,cardsCount = 0,unique = 0,expect
 var player1,player2,mindi=false;
 var playerNames = [];
 var counterSuit = [];
+var lastPlay = null;   //the card I just played, so it can be given back if the server refuses it
 var score = {};
 var mindiCollected = {S:0,D:0,C:0,H:0};
 counterSuit['S'] = 0;
@@ -66,25 +67,44 @@ cards = {
 var socket = io.connect();
 
 //Ask Name to user
-(async () => {
-const { value: name } = await Swal.fire({
-  title: 'Enter your name',
-  input: 'text',
-  inputValue: readLocal('mindiName') || '',   //remembered from last time
-  allowOutsideClick: false,
-  inputPlaceholder: 'Please enter your name',
-  inputValidator: (value) => {
-    if (!value) {
-      return 'You need to enter name!'
+async function askName(note){
+  const { value: name } = await Swal.fire({
+    title: 'Enter your name',
+    text: note || '',
+    input: 'text',
+    inputValue: readLocal('mindiName') || '',   //remembered from last time
+    allowOutsideClick: false,
+    inputPlaceholder: 'Please enter your name',
+    inputValidator: (value) => {
+      if (!value || !value.trim()) {
+        return 'You need to enter name!'
+      }
     }
-  }
+  })
+  username = name.trim();
+  socket.emit('name',{name:username,roomCode:roomCode})
+}
+askName();
+
+//Every player needs their own name (it decides whose turn it is)
+socket.on('nameTaken',()=>{
+  askName('This name is already used in this room. Please choose a different name.');
 })
 //Remember name and room in this browser so it is quick to come back
-writeLocal('mindiName', name);
-writeLocal('mindiLastRoom', roomCode);
-socket.emit('name',{name:name,roomCode:roomCode})
-username = name;
-})()
+socket.on('nameAccepted',(name)=>{
+  username = name;
+  writeLocal('mindiName', name);
+  writeLocal('mindiLastRoom', roomCode);
+})
+
+//The server only allows one card per turn: if it refused mine, I get the card back
+socket.on('cardRejected',()=>{
+  if(!lastPlay) return;
+  lastPlay.elem.style.visibility='visible';
+  counterSuit[lastPlay.suit]++;
+  lastPlay = null;
+  updatePlayable();
+})
 
 //localStorage can be blocked (private mode), so never let it break the game
 function readLocal(key){
@@ -370,6 +390,7 @@ function addCardToHand(data, sorted){
         counterSuit[suit[suitIndex]]--;
 
         elem.style.visibility='hidden'
+        lastPlay = {elem: elem, suit: suit[suitIndex]};
         turn = playerNames[(myrank+1)%(playerNames.length)];
         updatePlayable();                    //it is not my turn any more
         socket.emit('turn',turn,false);

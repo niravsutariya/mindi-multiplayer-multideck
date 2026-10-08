@@ -72,7 +72,8 @@ var playerName = []; //{ player, roomCode, socketId } of everyone connected
 var live = {}; //live[room] = { timer, started, hidden }
 
 function liveState(room) {
-  if (!live[room]) live[room] = { timer: null, started: false, hidden: null };
+  if (!live[room])
+    live[room] = { timer: null, started: false, hidden: null, trick: [], trickStart: 0, locked: false };
   return live[room];
 }
 
@@ -263,6 +264,8 @@ function startGame(room) {
   }
   l.started = true;
   l.hidden = null; //no hidden trump card yet in this game
+  l.trick = [];
+  l.locked = false;
   io.in(room).emit("getUI");
 
   var deck = buildDeck(settings.decks);
@@ -311,7 +314,22 @@ io.on("connection", (socket) => {
   socket.on("name", (msg) => {
     var room = rooms[msg.roomCode];
     if (!room || socketsIn(msg.roomCode).length >= room.maxPlayers) return;
+    //Already joined with this connection
+    if (playerName.some((p) => p.socketId === socket.id)) return;
+    //Names are used to know whose turn it is, so two players can't share one
+    msg.name = String(msg.name || "").trim().slice(0, 20);
+    if (!msg.name) return;
+    var taken = playerName.some(
+      (p) =>
+        p.roomCode === msg.roomCode &&
+        String(p.player).toLowerCase() === msg.name.toLowerCase()
+    );
+    if (taken) {
+      socket.emit("nameTaken");
+      return;
+    }
     socket.join(msg.roomCode);
+    socket.emit("nameAccepted", msg.name);
     socket.name = msg.name;
     socket.roomCode = msg.roomCode;
     playerName.push({
@@ -335,15 +353,39 @@ io.on("connection", (socket) => {
     io.in(socket.roomCode).emit("msg", data, toast);
   });
 
+  //One card per player per hand, in seat order. Anything else is sent back.
   socket.on("card", (data, username) => {
-    io.in(socket.roomCode).emit("cardMsg", {
+    var room = socket.roomCode;
+    var l = liveState(room);
+    var seats = playerName.filter((p) => p.roomCode === room);
+    var seat = seats.findIndex((p) => p.socketId === socket.id);
+    if (seat === -1) return;
+
+    var expected = l.trick.length ? (l.trickStart + l.trick.length) % seats.length : seat;
+    if (l.locked || l.trick.indexOf(socket.id) !== -1 || seat !== expected) {
+      socket.emit("cardRejected");
+      //put everyone's "whose turn" back to the right player
+      if (!l.locked && l.trick.length) io.in(room).emit("msg", seats[expected].player, false);
+      return;
+    }
+
+    if (!l.trick.length) l.trickStart = seat;
+    l.trick.push(socket.id);
+    io.in(room).emit("cardMsg", {
       username: username,
       data: data,
-      maxCount: socketsIn(socket.roomCode).length,
+      maxCount: socketsIn(room).length,
     });
+    //Hand is complete: no more cards until the table is cleared
+    if (l.trick.length >= seats.length) {
+      l.trick = [];
+      l.locked = true;
+    }
   });
 
   socket.on("clear", () => {
+    //Every player sends this; only the first one after a full hand matters
+    liveState(socket.roomCode).locked = false;
     io.in(socket.roomCode).emit("clearBoard");
   });
 
@@ -378,6 +420,9 @@ io.on("connection", (socket) => {
   });
 
   socket.on("clearAll", () => {
+    var l = liveState(socket.roomCode);
+    l.trick = [];
+    l.locked = false;
     io.in(socket.roomCode).emit("clearEverything");
   });
 
@@ -404,6 +449,8 @@ io.on("connection", (socket) => {
     cancelCountdown(room);
     liveState(room).started = false;
     liveState(room).hidden = null;
+    liveState(room).trick = [];
+    liveState(room).locked = false;
     io.in(room).emit("player", playerName);
     io.in(room).emit("clearEverything");
   });
