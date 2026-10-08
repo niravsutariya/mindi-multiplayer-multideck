@@ -120,6 +120,15 @@ body {
   display: none;
 }
 
+.two {
+  display: flex;
+  gap: 12px;
+}
+
+.two > div {
+  flex: 1;
+}
+
 label {
   display: block;
   margin: 12px 0 6px;

@@ -6,27 +6,31 @@
 <body>
   <div class="left">
     <%- include('partials/room-info') %>
+    <h6 class="room-meta"><%= maxPlayers %> players &middot; <%= decks %> deck<%= decks > 1 ? 's' : '' %></h6>
+    <span id="maxPlayers" hidden><%= maxPlayers %></span>
+    <span id="decks" hidden><%= decks %></span>
     <hr>
     <ul id="livedata" class="list-group"></ul>
     <hr>
     <div class="row">
-      <div class="col">
-        <img id="S10" src="/images/10S.png" height="100px" width="75px" style="opacity:0.5;margin:5px 5px 5px 10px;border:1px solid black">
+      <% ['S', 'D'].forEach(function (s) { %>
+      <div class="col mindi-box">
+        <img id="<%= s %>10" src="/images/10<%= s %>.png" height="100px" width="75px" style="opacity:0.5;margin:5px 5px 5px 10px;border:1px solid black">
+        <% if (decks > 1) { %><div class="mcount" id="mcount<%= s %>">0/<%= decks %></div><% } %>
       </div>
-      <div class="col">
-        <img id="D10" src="/images/10D.png" height="100px" width="75px" style="opacity:0.5;margin:5px 5px 5px 10px;border:1px solid black">
-      </div>
+      <% }) %>
     </div>
     <div class="row">
-      <div class="col">
-        <img id="C10" src="/images/10C.png" height="100px" width="75px" style="opacity:0.5;margin:5px 5px 5px 10px;border:1px solid black">
+      <% ['C', 'H'].forEach(function (s) { %>
+      <div class="col mindi-box">
+        <img id="<%= s %>10" src="/images/10<%= s %>.png" height="100px" width="75px" style="opacity:0.5;margin:5px 5px 5px 10px;border:1px solid black">
+        <% if (decks > 1) { %><div class="mcount" id="mcount<%= s %>">0/<%= decks %></div><% } %>
       </div>
-      <div class="col">
-        <img id="H10" src="/images/10H.png" height="100px" width="75px" style="opacity:0.5;margin:5px 5px 5px 10px;border:1px solid black">
-      </div>
+      <% }) %>
     </div>
     <div class="container">
       <h2>Scoreboard</h2>
+      <h6 class="legend">M = mindi, H = hands</h6>
       <hr>
       <div class="row">
         <div class="col">
@@ -53,27 +57,22 @@
     </div>
     <% } %>
 
-    <div id="playCorner" style="position:absolute;bottom:320px;right:400px;"></div>
+    <div id="playCorner"></div>
     <div class="container" style="position:absolute;bottom:20px;left:10px">
       <h6>Hukam</h6>
       <img id="hukam" src="/images/NA.png" height="50px" width="50px" style="border:1px solid black">
     </div>
-    <div class="container" id="player1detail" style="position:absolute;bottom:20px;left:250px">
-      <h6 id="player1">Player 1</h6>
-      <img id="player1img" src="/images/avtar.png" height="100px" width="100px" style="border:1px solid black;border-radius: 50px;">
+
+    <% for (var k = 0; k < maxPlayers; ++k) {
+         var angle = 2 * Math.PI * k / maxPlayers;
+         var x = 50 - 38 * Math.sin(angle);
+         var y = 33 + 24 * Math.cos(angle); %>
+    <div class="seat" id="player<%= k + 1 %>detail" style="left:<%= x.toFixed(1) %>%;top:<%= y.toFixed(1) %>%">
+      <h6 id="player<%= k + 1 %>">Player <%= k + 1 %></h6>
+      <img id="player<%= k + 1 %>img" src="/images/avtar.png" height="80px" width="80px" style="border:1px solid black;border-radius: 50px;">
     </div>
-    <div class="container" id="player2detail" style="position:absolute;bottom:420px;left:180px">
-      <h6 id="player2">Player 2</h6>
-      <img id="player2img" src="/images/avtar.png" height="100px" width="100px" style="border:1px solid black;border-radius: 50px;">
-    </div>
-    <div class="container" id="player4detail" style="position:absolute;bottom:420px;left:900px">
-      <h6 id="player4">Player 4</h6>
-      <img id="player4img" src="/images/avtar.png" height="100px" width="100px" style="border:1px solid black;border-radius: 50px;">
-    </div>
-    <div class="container" id="player3detail" style="position:absolute;top:20px;left:550px">
-      <h6 id="player3">Player 3</h6>
-      <img id="player3img" src="/images/avtar.png" height="100px" width="100px" style="border:1px solid black;border-radius: 50px;">
-    </div>
+    <% } %>
+
     <div id="imgStack" style="position:absolute;bottom:20px;right:20px;"></div>
     <div id="snackbar"></div>
   </div>

@@ -18,12 +18,13 @@ const io = socket(server);
 var roomCode = [];
 var playerName = [];
 var gameType = [];
-maxCount = [];
-playerCount = [];
+var maxCount = [];
+var deckCount = [];
+var playerCount = [];
 
 //Main page render
 app.get("/", (req, res) => {
-  res.render("main", { error: "", tab: "create", code: "" });
+  renderMain(res);
 });
 
 //Generates a short, easy to type room code (no confusing chars like 0/O, 1/I)
@@ -38,19 +39,30 @@ function generateRoomCode() {
   return code;
 }
 
+//Renders the main page with sensible defaults
+function renderMain(res, opts) {
+  res.render(
+    "main",
+    Object.assign(
+      { error: "", tab: "create", code: "", players: 4, decks: 1 },
+      opts,
+    ),
+  );
+}
+
 //Handle join room request (asks for room code on main page)
 app.post("/joinroom", (req, res) => {
   var code = String(req.body.code || "")
     .trim()
     .toUpperCase();
   if (!roomCode.includes(code))
-    return res.render("main", {
+    return renderMain(res, {
       error: "Room not found. Check the code and try again.",
       tab: "join",
       code: code,
     });
   if (playerCount[code] >= maxCount[code])
-    return res.render("main", {
+    return renderMain(res, {
       error: "This room is already full.",
       tab: "join",
       code: code,
@@ -58,31 +70,66 @@ app.post("/joinroom", (req, res) => {
   res.redirect("/" + code);
 });
 
-//Handle create room request
+//Limits for creating a room
+var MIN_PLAYERS = 4;
+var MAX_PLAYERS = 10;
+var MIN_DECKS = 1;
+var MAX_DECKS = 4;
+
+//Handle create room request (Mindi only)
 app.post("/joingame", (req, res) => {
+  var players = parseInt(req.body.player, 10);
+  var decks = parseInt(req.body.decks, 10);
+  var error = "";
+  if (
+    !(players >= MIN_PLAYERS && players <= MAX_PLAYERS) ||
+    players % 2 !== 0
+  )
+    error =
+      "Players must be an even number between " +
+      MIN_PLAYERS +
+      " and " +
+      MAX_PLAYERS +
+      " (two equal teams).";
+  else if (!(decks >= MIN_DECKS && decks <= MAX_DECKS))
+    error = "Decks must be between " + MIN_DECKS + " and " + MAX_DECKS + ".";
+  if (error)
+    return renderMain(res, {
+      error: error,
+      players: players || 4,
+      decks: decks || 1,
+    });
+
   var room = generateRoomCode();
   roomCode.push(room);
-  maxCount[room] = req.body.player;
+  maxCount[room] = players;
+  deckCount[room] = decks;
   playerCount[room] = 0;
-  console.log(req.body.gameType);
-  gameType[room] = req.body.gameType;
+  gameType[room] = "MindiCoat";
   res.redirect("/" + room);
 });
 
-//Cards delaration
-suits = ["C", "D", "H", "S"];
-cardNumber = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
-weight = [14, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
-card = [];
-for (j = 0; j < 4; ++j) {
-  for (i = 0; i < 13; ++i) {
-    card.push({
-      cardNumber: cardNumber[i],
-      suit: suits[j],
-      weight: weight[i],
-      name: cardNumber[i] + suits[j] + ".png",
-    });
+//Cards declaration
+var suits = ["C", "D", "H", "S"];
+var cardNumber = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+var weight = [14, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+
+//Builds a shuffled-ready pile made of `decks` full 52 card decks
+function buildDeck(decks) {
+  var deck = [];
+  for (var d = 0; d < decks; ++d) {
+    for (var s = 0; s < 4; ++s) {
+      for (var n = 0; n < 13; ++n) {
+        deck.push({
+          cardNumber: cardNumber[n],
+          suit: suits[s],
+          weight: weight[n],
+          name: cardNumber[n] + suits[s] + ".png",
+        });
+      }
+    }
   }
+  return deck;
 }
 
 //Creates the room
@@ -94,7 +141,12 @@ app.get("/:id", (req, res) => {
     if (playerCount[id] == 0) admin = true;
     else admin = false;
     if (gameType[id] == "MindiCoat")
-      res.render("mindi", { roomCode: id, admin: admin });
+      res.render("mindi", {
+        roomCode: id,
+        admin: admin,
+        maxPlayers: maxCount[id],
+        decks: deckCount[id],
+      });
     else if (gameType[id] == "Judgement")
       res.render("play", {
         roomCode: id,
@@ -122,22 +174,31 @@ io.on("connection", (socket) => {
     io.in(msg.roomCode).emit("player", playerName);
   });
 
-  socket.on("start", (data) => {
-    for (i = 0; i < 5; ++i) shuffle(card);
-
-    sockets = [];
-    for (i = 0; i < playerName.length; ++i) {
-      if (playerName[i].roomCode == socket.roomCode)
-        sockets.push(playerName[i].socketId);
+  socket.on("start", () => {
+    var room = socket.roomCode;
+    var sockets = [];
+    for (var p = 0; p < playerName.length; ++p) {
+      if (playerName[p].roomCode == room) sockets.push(playerName[p].socketId);
     }
-    while (card[0].weight == card[1].weight) shuffle(card);
+    if (sockets.length === 0) return;
+
+    var deck = buildDeck(deckCount[room] || 1);
+    for (var k = 0; k < 5; ++k) shuffle(deck);
+    while (deck[0].weight == deck[1].weight) shuffle(deck);
 
     var index = Math.floor(Math.random() * sockets.length);
-    io.in(socket.roomCode).emit("firstTurn", card[0], card[1], index);
-    for (i = 0; i < 5; ++i) shuffle(card);
-    var j = 0;
-    for (i = 0; i < data * sockets.length; ++i) {
-      io.to(sockets[j++ % sockets.length]).emit("sendData", card[i], data);
+    io.in(room).emit("firstTurn", deck[0], deck[1], index);
+
+    //Cards that can't be dealt equally are dropped (lowest cards first, never a mindi)
+    var perPlayer = Math.floor(deck.length / sockets.length);
+    var leftover = deck.length - perPlayer * sockets.length;
+    if (leftover > 0) {
+      deck.sort((a, b) => a.weight - b.weight);
+      deck.splice(0, leftover);
+    }
+    for (var k = 0; k < 5; ++k) shuffle(deck);
+    for (var c = 0; c < perPlayer * sockets.length; ++c) {
+      io.to(sockets[c % sockets.length]).emit("sendData", deck[c], perPlayer);
     }
   });
 

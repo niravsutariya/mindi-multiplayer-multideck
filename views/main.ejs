@@ -33,16 +33,20 @@
 
       <!-- Create room -->
       <form id="createForm" class="form <%= tab === 'join' ? 'hidden' : '' %>" method="POST" action="/joingame">
-        <label for="gameType">Game</label>
-        <select id="gameType" name="gameType">
-          <option value="MindiCoat">Mindi Coat</option>
-          <option value="Judgement">Judgement</option>
-          <option value="Declare">Declare</option>
-        </select>
-
-        <label for="player">Players</label>
-        <input id="player" type="number" name="player" min="3" max="8" value="4" required>
-        <p id="playerHint" class="hint">Mindi Coat is played with 4 players.</p>
+        <div class="two">
+          <div>
+            <label for="player">Players</label>
+            <input id="player" type="number" name="player" min="4" max="10" step="2" value="<%= players %>" required>
+          </div>
+          <div>
+            <label for="decks">Decks</label>
+            <input id="decks" type="number" name="decks" min="1" max="4" step="1" value="<%= decks %>" required>
+          </div>
+        </div>
+        <% if (tab !== 'join' && error) { %>
+        <p class="error"><%= error %></p>
+        <% } %>
+        <p id="dealHint" class="hint"></p>
 
         <button class="btn primary" type="submit">Create Room</button>
       </form>
@@ -68,9 +72,9 @@
       var tabJoin = document.getElementById('tabJoin');
       var createForm = document.getElementById('createForm');
       var joinForm = document.getElementById('joinForm');
-      var gameType = document.getElementById('gameType');
       var player = document.getElementById('player');
-      var hint = document.getElementById('playerHint');
+      var decks = document.getElementById('decks');
+      var hint = document.getElementById('dealHint');
       var code = document.getElementById('code');
 
       function show(which) {
@@ -84,15 +88,24 @@
       tabCreate.addEventListener('click', function () { show('create'); });
       tabJoin.addEventListener('click', function () { show('join'); });
 
-      // Mindi Coat needs exactly 4 players
-      function syncGame() {
-        var mindi = gameType.value === 'MindiCoat';
-        if (mindi) player.value = 4;
-        player.readOnly = mindi;
-        hint.textContent = mindi ? 'Mindi Coat is played with 4 players.' : 'Choose 3 to 8 players.';
+      // Explains how the cards will be dealt for the chosen players / decks
+      function updateHint() {
+        var p = parseInt(player.value, 10);
+        var d = parseInt(decks.value, 10);
+        if (!p || !d) { hint.textContent = ''; return; }
+        if (p % 2 !== 0) {
+          hint.textContent = 'Players must be even (two equal teams).';
+          return;
+        }
+        var total = 52 * d;
+        var each = Math.floor(total / p);
+        var removed = total % p;
+        hint.textContent = total + ' cards, ' + each + ' per player, ' + (4 * d) + ' mindis' +
+          (removed ? ' (' + removed + ' lowest card' + (removed > 1 ? 's' : '') + ' removed)' : '') + '.';
       }
-      gameType.addEventListener('change', syncGame);
-      syncGame();
+      player.addEventListener('input', updateHint);
+      decks.addEventListener('input', updateHint);
+      updateHint();
 
       code.addEventListener('input', function () {
         code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '');

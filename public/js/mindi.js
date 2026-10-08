@@ -2,20 +2,52 @@
 const roomCode = document.getElementById('roomCode').innerHTML
 const admin = document.getElementById('admin').innerHTML
 var playCorner = document.getElementById('playCorner');
+//Room settings chosen while creating the room
+const maxPlayers = parseInt(document.getElementById('maxPlayers').innerHTML,10);
+const decks = parseInt(document.getElementById('decks').innerHTML,10);
+const totalMindis = 4*decks;            //every deck has four 10s
+const MINDI_UNIT = 100;                 //score = hands + MINDI_UNIT * mindis
 if(admin=='true'){
   document.getElementById('start').disabled = true;
   document.getElementById('end').style.visibility = 'hidden';
 }
-document.getElementById('player1detail').style.visibility = 'hidden'
-document.getElementById('player2detail').style.visibility = 'hidden'
-document.getElementById('player3detail').style.visibility = 'hidden'
-document.getElementById('player4detail').style.visibility = 'hidden'
+setSeatsVisibility('hidden');
+
+//Shows/hides every seat around the table
+function setSeatsVisibility(value){
+  for(var s=1;s<=maxPlayers;++s)
+    document.getElementById('player'+s+'detail').style.visibility = value;
+}
+
+//Score is stored as one number: hands + 100 * mindis
+function formatScore(value){
+  value = parseInt(value) || 0;
+  return Math.floor(value/MINDI_UNIT) + 'M ' + (value%MINDI_UNIT) + 'H';
+}
+
+//Teams sit alternately: seats 1,3,5.. are Team A and seats 2,4,6.. are Team B
+function teamTotals(){
+  var t = {mindiA:0,mindiB:0,handsA:0,handsB:0};
+  for(var k=0;k<playerNames.length;++k){
+    var value = parseInt(score[playerNames[k]]) || 0;
+    var m = Math.floor(value/MINDI_UNIT), h = value%MINDI_UNIT;
+    if(k%2==0){ t.mindiA += m; t.handsA += h; }
+    else{ t.mindiB += m; t.handsB += h; }
+  }
+  return t;
+}
+
+function teamNames(team){
+  return playerNames.filter(function(_,k){ return k%2==team; }).join(', ');
+}
+
 //Glabal Variables
 var turn,username,myrank,count = 0,totalCards=0,cardsCount = 0,unique = 0,expectedCards,hukam='',currentMax={},mindisuit=[];
 var player1,player2,mindi=false;
 var playerNames = [];
 var counterSuit = [];
 var score = {};
+var mindiCollected = {S:0,D:0,C:0,H:0};
 counterSuit['S'] = 0;
 counterSuit['D'] = 0;
 counterSuit['C'] = 0;
@@ -51,11 +83,10 @@ username = name;
 //Whenever new player is added
 socket.on('player',playerList =>{
   playerNames = [];
-  if(admin=='true' && playerList.length==4){
-    document.getElementById('start').disabled = false;
-  }
-  if(admin == 'true' && playerList.length !=4){
-    document.getElementById('start').disabled = true;
+  var roomPlayers = playerList.filter(function(p){ return p.roomCode == roomCode; });
+  if(admin=='true'){
+    //Game can start only when the room is full
+    document.getElementById('start').disabled = roomPlayers.length != maxPlayers;
   }
   var list = document.getElementById("livedata");
   var list2 = document.getElementById("players");
@@ -89,7 +120,7 @@ socket.on('player',playerList =>{
       node.appendChild(document.createTextNode(playerList[i].player));
       score[playerList[i].player] = 0;
       node2.appendChild(document.createTextNode(playerList[i].player));
-      node3.appendChild(document.createTextNode(score[playerList[i].player]));
+      node3.appendChild(document.createTextNode(formatScore(score[playerList[i].player])));
       node.setAttribute("id",playerList[i].player);
       node3.setAttribute("id","score"+playerList[i].player);
       document.getElementById("livedata").appendChild(node);
@@ -109,7 +140,7 @@ function start(){
     document.getElementById('end').style.visibility = 'visible';
   }
   socket.emit('showUI');
-  socket.emit('start',13);
+  socket.emit('start');   //server deals equally from the room's decks
 }
 
 //This method will be called whenever cards are received.
@@ -126,7 +157,10 @@ socket.on('sendData',(data,e)=>{
   elem.setAttribute("width", "150");
   elem.setAttribute('id',unique);
   imgStack.appendChild(elem);
-  document.getElementById(unique).style.margin = "0 0 0 "+ (-110)+"px";
+  //Overlap cards more when the hand is big (multiple decks) so it still fits on screen
+  var handWidth = Math.min(window.innerWidth*0.8 - 180, 900);
+  var step = Math.max(14, Math.min(40, Math.floor((handWidth - 150)/Math.max(expectedCards-1,1))));
+  document.getElementById(unique).style.margin = "0 0 0 "+ (-(150 - step))+"px";
   td = document.getElementById(unique);
   if (typeof window.addEventListener === 'function'){
     (function (_td) {
@@ -196,10 +230,9 @@ function setCards(){
 //Highlight player with the turn
 socket.on('msg',(data,toast)=>{
   if(admin=='true'){
-    mindiA = Math.floor(document.getElementById('score'+playerNames[0]).innerHTML/10) + Math.floor(document.getElementById('score'+playerNames[2]).innerHTML/10)
-    mindiB = Math.floor(document.getElementById('score'+playerNames[1]).innerHTML/10) + Math.floor(document.getElementById('score'+playerNames[3]).innerHTML/10)
-    console.log(mindiA,mindiB)
-    if(mindiA+mindiB ==4 && mindiA!=2 && totalCards>0){
+    //Once every mindi is collected and the teams are not level, the game is decided
+    var t = teamTotals();
+    if(t.mindiA+t.mindiB == totalMindis && t.mindiA != t.mindiB && totalCards>0){
       document.getElementById('end').click();return;
     }
   }
@@ -305,7 +338,7 @@ function doit(){
   count = 0;
   if(admin=='true'){
     if(mindi){
-      document.getElementById('add'+currentMax.player).value = 1 + parseInt(10*mindisuit.length);
+      document.getElementById('add'+currentMax.player).value = 1 + MINDI_UNIT*mindisuit.length;
       socket.emit('mindiHighlight',mindisuit);
     }
     else
@@ -359,18 +392,14 @@ function clearEverything(){
     'C':[],
     'H':[]
   }
-  document.getElementById('player1detail').style.visibility = 'hidden'
-  document.getElementById('player2detail').style.visibility = 'hidden'
-  document.getElementById('player3detail').style.visibility = 'hidden'
-  document.getElementById('player4detail').style.visibility = 'hidden'
-  document.getElementById('S10').style.opacity = 0.5;
-  document.getElementById('S10').style.border = "1px solid black";
-  document.getElementById('H10').style.opacity = 0.5;
-  document.getElementById('H10').style.border = "1px solid black";
-  document.getElementById('C10').style.opacity = 0.5;
-  document.getElementById('C10').style.border = "1px solid black";
-  document.getElementById('D10').style.opacity = 0.5;
-  document.getElementById('D10').style.border = "1px solid black";
+  setSeatsVisibility('hidden');
+  ['S','H','C','D'].forEach(function(suit){
+    document.getElementById(suit+'10').style.opacity = 0.5;
+    document.getElementById(suit+'10').style.border = "1px solid black";
+    mindiCollected[suit] = 0;
+    var caption = document.getElementById('mcount'+suit);
+    if(caption) caption.innerHTML = '0/'+decks;
+  });
   document.getElementById('hukam').src = '/images/NA.png';
 
 
@@ -378,77 +407,38 @@ function clearEverything(){
     document.getElementById('start').style.visibility = 'visible'
     document.getElementById('end').style.visibility = 'hidden';
   }
-  if(playerNames.length==4){
-    var mindiA=0,mindiB=0,handsA=0,handsB=0;
-    handsA = document.getElementById('score'+playerNames[0]).innerHTML%10 + document.getElementById('score'+playerNames[2]).innerHTML%10
-    handsB = document.getElementById('score'+playerNames[1]).innerHTML%10 + document.getElementById('score'+playerNames[3]).innerHTML%10
-    mindiA = Math.floor(document.getElementById('score'+playerNames[0]).innerHTML/10) + Math.floor(document.getElementById('score'+playerNames[2]).innerHTML/10)
-    mindiB = Math.floor(document.getElementById('score'+playerNames[1]).innerHTML/10) + Math.floor(document.getElementById('score'+playerNames[3]).innerHTML/10)
-    
-    if(mindiA+mindiB<=2){
-      Swal.fire({
-        title: 'Scores!',
-        html: "Game is Tie!",
-      })
-    }
-    else if(mindiA+mindiB == 3){
-      
-      if(mindiA==3){
-        Swal.fire({
-          title: playerNames[0] + ' and ' + playerNames[2] + ' wins!',
-          html: "Miss the chance for the Coat.",
-        })
-      }else if(mindiB==3){
-        Swal.fire({
-          title: playerNames[1] + ' and ' + playerNames[3] + ' wins!',
-          html: "Miss the chance for the Coat.",
-        })
-      }else{
-        Swal.fire({
-          title: 'Scores!',
-          html: "Game is Tie!",
-        })
-      }
-    }
-    else{
-      if(mindiA == 3 && mindiB==1){
-        Swal.fire({
-          title: playerNames[0] + ' and ' + playerNames[2] + ' wins!',
-          html: "Total Mindi Collected by team A is "+mindiA+"<br>"+"Total Mindi Collected by team B is "+mindiB+"<br>",
-        })
-      }
-      if(mindiA == 1 && mindiB==3){
-        Swal.fire({
-          title: playerNames[1] + ' and ' + playerNames[3] + ' wins!',
-          html: "Total Mindi Collected by team A is "+mindiA+"<br>"+"Total Mindi Collected by team B is "+mindiB+"<br>",
-        })
-      }
-      if(mindiA == 4){
-        Swal.fire({
-          title: playerNames[0] + ' and ' + playerNames[2] + ' wins!',
-          html: "Bingo !!!! Team A has scored perfect 4 mindi against opponenet team",
-        })
-      }
-      if(mindiB == 4){
-        Swal.fire({
-          title: playerNames[1] + ' and ' + playerNames[3] + ' wins!',
-          html: "Bingo !!!! Team A has scored perfect 4 mindi against opponenet team",
-        })
-      }
-      if(mindiA == 2 && mindiB==2 && handsA>handsB){
-        Swal.fire({
-          title: playerNames[0] + ' and ' + playerNames[2] + ' wins!',
-          html: "Oh that was close. Both Team with same mindi! <br> Total Hands by Team A : "+handsA+"<br>"+ "Total Hands by Team B : "+handsB+"<br>",
-        })
-      }
-      if(mindiA==2 && mindiB==2 && handsA<handsB){
-        Swal.fire({
-          title: playerNames[1] + ' and ' + playerNames[3] + ' wins!',
-          html: "Oh that was close. Both Team with same mindi! <br> Total Hands by Team A : "+handsA+"<br>"+ "Total Hands by Team B : "+handsB+"<br>",
-        })
-      }
-    }
+  if(playerNames.length==maxPlayers){
+    showResult();
   }
+}
+
+//Decides and shows the winning team: more mindi wins, equal mindi is decided by hands
+function showResult(){
+  var t = teamTotals();
+  var scoreLines = "Mindi - Team A: "+t.mindiA+", Team B: "+t.mindiB+"<br>"+
+                   "Hands - Team A: "+t.handsA+", Team B: "+t.handsB+"<br>";
+  var winner = -1;
+  var why = '';
+  if(t.mindiA != t.mindiB){
+    winner = t.mindiA > t.mindiB ? 0 : 1;
+    var won = winner==0 ? t.mindiA : t.mindiB;
+    why = (won == totalMindis)
+      ? "Bingo !!!! Team "+(winner==0?'A':'B')+" has scored all "+totalMindis+" mindi against the opponent team<br>"
+      : "";
+  }
+  else if(t.handsA != t.handsB){
+    winner = t.handsA > t.handsB ? 0 : 1;
+    why = "Oh that was close. Both teams have the same mindi!<br>";
+  }
+
+  if(winner == -1){
+    Swal.fire({ title: 'Scores!', html: scoreLines + "Game is Tie!" });
+    return;
+  }
+  Swal.fire({
+    title: teamNames(winner) + ' win' + (teamNames(winner).indexOf(',')==-1 ? 's' : '') + '!',
+    html: why + scoreLines,
+  });
 }
 
 //Send scoreboard
@@ -462,9 +452,10 @@ function send(){
 }
 
 //rec Scoreboard
-socket.on('recScore',score=>{
+socket.on('recScore',data=>{
   for(i=0;i<playerNames.length;++i){
-    document.getElementById('score'+playerNames[i]).innerHTML = (score[playerNames[i]]).toString(10);
+    score[playerNames[i]] = data[playerNames[i]];
+    document.getElementById('score'+playerNames[i]).innerHTML = formatScore(data[playerNames[i]]);
   }
 })
 
@@ -520,8 +511,11 @@ socket.on('getUI',()=>{
 
 socket.on('mindiAccepted',data=>{
   for(i=0;i<data.length;++i){
+    mindiCollected[data[i]]++;
     document.getElementById(data[i]+'10').style.opacity = 1;
     document.getElementById(data[i]+'10').style.border = "thick solid green";
+    var caption = document.getElementById('mcount'+data[i]);
+    if(caption) caption.innerHTML = mindiCollected[data[i]]+'/'+decks;
   }
 })
 

@@ -61,12 +61,67 @@ ul{
 }
 
 .left .container{
-  bottom: 10px;
-  left: 10px;
-  position: absolute;
+  margin: 10px auto;
+  position: static;
   width: 90%;
   border: solid 5px black;
   align-items: center;
+}
+
+/* Scroll the side panel when many players are in the room */
+.left{
+  overflow-y: auto;
+  padding-bottom: 10px;
+}
+
+.room-meta{
+  text-align: center;
+  color: #333;
+}
+
+.legend{
+  text-align: center;
+  color: #555;
+  font-size: 12px;
+}
+
+/* Keep names / scores like "2M 5H" on one line in the scoreboard */
+.left .container .row .col ul{
+  white-space: nowrap;
+  font-size: 16px;
+}
+
+.mindi-box{
+  text-align: center;
+}
+
+.mcount{
+  font-weight: bold;
+  color: #333;
+}
+
+/* Players sitting around the table (Mindi) */
+.seat{
+  position: absolute;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  z-index: 2;
+}
+
+.seat h6{
+  margin: 0 0 4px 0;
+  color: black;
+  font-weight: bold;
+}
+
+/* Cards played in the current round, centered on the table */
+#playCorner{
+  position: absolute;
+  left: 50%;
+  top: 33%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  padding-left: 100px;
 }
 .left .container .row .col ul{
   text-decoration: none;
