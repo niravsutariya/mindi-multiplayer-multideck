@@ -379,8 +379,10 @@ function addCardToHand(data, sorted){
               return;
             }else{
               if(hukam==''){
-                if(mode=='hide')
+                if(mode=='hide'){
                   socket.emit('revealTrump');            //I can't follow suit: the hidden trump is shown before my card
+                  if(heldBack) return;                   //the hidden card is mine and comes back first: it may be the suit I must follow
+                }
                 else
                   socket.emit('hukam',suit[suitIndex]);  //Katte: this cut sets the trump
               }
@@ -452,6 +454,18 @@ socket.on('msg',(data,toast)=>{
   if(turn == username) ringBell();      //it is my turn to play
 })
 
+//Hide mode: if it is my turn and I have no card of the led suit, the hidden trump card is revealed
+//right away, before I play. Only checked when a card lands on the table: the "turn" message of the
+//next player arrives just BEFORE the card that was played, so the table count is not up to date then.
+function checkAutoReveal(){
+  if(mode!='hide' || hukam!='' || turn!=username || count==0 || totalCards<=0) return;
+  var led = document.getElementById('play0');
+  if(!led) return;
+  var ledName = led.src.split("/").pop().split(".")[0];
+  if(counterSuit[ledName[ledName.length-1]] > 0) return;      //I can follow suit
+  socket.emit('revealTrump');
+}
+
 //This will called when player played some card
 socket.on('cardMsg',data=>{
   var elem = document.createElement("img");
@@ -474,6 +488,7 @@ socket.on('cardMsg',data=>{
       currentMax["hukam"] =  (currentMax["cardSuit"]==hukam) ? true : false;
     }
     else{
+      currentMax["hukam"] = (currentMax["cardSuit"]==hukam);   //the trump may have been revealed after the first card
       if(currentMax["hukam"] == true && suit[suitindex]==hukam && currentMax["card"]<=getWeight(suit)){   //<= : with several decks an identical card played later beats the earlier one
         currentMax["player"] = data.username;
         currentMax["cardSuit"] = suit[suitindex];
@@ -506,6 +521,7 @@ socket.on('cardMsg',data=>{
     setTimeout(doit,2000);
   }
   updatePlayable();
+  checkAutoReveal();
 })
 
 function getWeight(suit){

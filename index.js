@@ -274,6 +274,8 @@ function startGame(room) {
 
   var index = Math.floor(Math.random() * sockets.length);
   io.in(room).emit("firstTurn", deck[0], deck[1], index);
+  //Same rule as the client: the higher card starts with seat 0 (Team A), otherwise seat 1 (Team B)
+  var firstSeat = deck[0].weight > deck[1].weight ? 0 : 1;
 
   //Cards that can't be dealt equally are dropped (lowest cards first, never a mindi)
   var perPlayer = Math.floor(deck.length / sockets.length);
@@ -284,10 +286,14 @@ function startGame(room) {
   }
   for (var k = 0; k < 5; ++k) shuffle(deck);
 
-  //Hide mode: the system secretly keeps one dealt card face down. Nobody sees which one;
-  //its owner just gets one card less until it is revealed.
+  //Hide mode: the system secretly keeps one random card of the player who plays first face down.
+  //Nobody sees which one; that player just has one card less until it is revealed.
+  //Cards are dealt round robin, so seat s owns the cards at s, s + n, s + 2n ...
   var dealt = perPlayer * sockets.length;
-  var hiddenAt = modeOf(settings) === "hide" ? Math.floor(Math.random() * dealt) : -1;
+  var hiddenAt =
+    modeOf(settings) === "hide"
+      ? firstSeat + sockets.length * Math.floor(Math.random() * perPlayer)
+      : -1;
   if (hiddenAt !== -1) {
     l.hidden = {
       suit: deck[hiddenAt].suit,
