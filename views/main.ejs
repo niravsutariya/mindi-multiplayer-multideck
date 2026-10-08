@@ -130,15 +130,6 @@
       code.addEventListener('input', function () {
         code.value = code.value.replace(/\D/g, '').slice(0, 6);
       });
-
-      // Bring back the last room played in this browser
-      try {
-        var last = window.localStorage.getItem('mindiLastRoom');
-        if (last && !code.value) {
-          code.value = last;
-          document.getElementById('joinHint').textContent = 'Your last room. Press Join Room to go back to it.';
-        }
-      } catch (e) {}
     })();
   </script>
 </body>

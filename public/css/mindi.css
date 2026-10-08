@@ -226,8 +226,15 @@ button.chip {
   line-height: 0;
 }
 
+/* beats the .chip / .btn paddings, also inside the phone media queries */
+.chip.icon-btn,
+.btn.icon-btn {
+  padding: 0;
+}
+
 .icon-btn svg {
   display: block;
+  flex: none;
 }
 
 .theme-btn .icon-moon,
@@ -904,11 +911,21 @@ button.chip {
   }
 
   .seat {
-    width: 60px;
+    width: 72px;
   }
 
+  /* names stay visible in landscape, just smaller and cut with ... when long */
   .seat h6 {
-    display: none;
+    margin-bottom: 1px;
+    font-size: clamp(9px, 2.4vh, 11px);
+    line-height: 1.2;
+  }
+
+  .seat.teamA h6::before,
+  .seat.teamB h6::before {
+    width: 7px;
+    height: 7px;
+    margin-right: 3px;
   }
 
   .seat img {
