@@ -1,87 +1,156 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <%- include('partials/game-head') %>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mindi - Room <%= roomCode %></title>
+  <link rel="icon" href="/images/back_cards-07.png">
+  <link rel="stylesheet" href="/css/mindi.css">
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@9"></script>
 </head>
-<body>
-  <div class="left">
-    <%- include('partials/room-info') %>
-    <h6 class="room-meta"><%= maxPlayers %> players &middot; <%= decks %> deck<%= decks > 1 ? 's' : '' %></h6>
-    <h6 class="legend">Game starts <%= autoStartSeconds %>s after the room is full, or when the owner presses Start.</h6>
-    <span id="maxPlayers" hidden><%= maxPlayers %></span>
-    <span id="decks" hidden><%= decks %></span>
-    <span id="mode" hidden><%= mode %></span>
-    <h6 class="room-meta">Trump: <b><%= mode === 'hide' ? 'Hide (hidden card)' : 'Katte (cut)' %></b></h6>
-    <hr>
-    <ul id="livedata" class="list-group"></ul>
-    <hr>
-    <div class="row">
-      <% ['S', 'D'].forEach(function (s) { %>
-      <div class="col mindi-box">
-        <img id="<%= s %>10" src="/images/10<%= s %>.png" height="100px" width="75px" style="opacity:0.5;margin:5px 5px 5px 10px;border:1px solid black">
-        <% if (decks > 1) { %><div class="mcount" id="mcount<%= s %>">0/<%= decks %></div><% } %>
+<body class="game">
+  <!-- values read by /js/mindi.js -->
+  <div hidden>
+    <h2 id="roomCode"><%= roomCode %></h2>
+    <h2 id="admin"><%= admin %></h2>
+    <span id="maxPlayers"><%= maxPlayers %></span>
+    <span id="decks"><%= decks %></span>
+    <span id="mode"><%= mode %></span>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">&spades; Mindi</div>
+    <button type="button" id="copyCode" class="chip" title="Tap to copy the room code">Room <b><%= roomCode %></b></button>
+    <span class="chip hide-xs"><%= maxPlayers %> players</span>
+    <span class="chip hide-xs"><%= decks %> deck<%= decks > 1 ? 's' : '' %></span>
+    <span class="chip hide-xs"><%= mode === 'hide' ? 'Hide trump' : 'Katte trump' %></span>
+    <button type="button" id="panelToggle" class="btn gold small">Scores</button>
+  </header>
+
+  <div class="layout">
+    <aside class="side" id="sidePanel">
+      <div class="side-head">
+        <h2>Scoreboard</h2>
+        <button type="button" id="panelClose" aria-label="Close">&times;</button>
       </div>
-      <% }) %>
-    </div>
-    <div class="row">
-      <% ['C', 'H'].forEach(function (s) { %>
-      <div class="col mindi-box">
-        <img id="<%= s %>10" src="/images/10<%= s %>.png" height="100px" width="75px" style="opacity:0.5;margin:5px 5px 5px 10px;border:1px solid black">
-        <% if (decks > 1) { %><div class="mcount" id="mcount<%= s %>">0/<%= decks %></div><% } %>
-      </div>
-      <% }) %>
-    </div>
-    <div class="container">
-      <h2>Scoreboard</h2>
-      <h6 class="legend">M = mindi, H = hands</h6>
-      <hr>
-      <div class="row">
-        <div class="col">
-          <ul id="players" class="list-group"></ul>
+
+      <section class="box">
+        <h3>Room <%= roomCode %></h3>
+        <p class="room-line">
+          <%= maxPlayers %> players &middot; <%= decks %> deck<%= decks > 1 ? 's' : '' %> &middot;
+          <%= mode === 'hide' ? 'Hide trump' : 'Katte trump' %>
+        </p>
+      </section>
+
+      <section class="box">
+        <h3>Players</h3>
+        <ul id="livedata" class="plist"></ul>
+        <p class="note">
+          Teams sit alternately:
+          <span class="dot a"></span>Team A
+          <span class="dot b"></span>Team B
+        </p>
+      </section>
+
+      <section class="box">
+        <h3>Mindis</h3>
+        <div class="mindi-row">
+          <% ['S', 'H', 'C', 'D'].forEach(function (s) { %>
+          <div>
+            <img id="<%= s %>10" src="/images/10<%= s %>.png" alt="10 of <%= s %>" style="opacity:0.5">
+            <% if (decks > 1) { %><div class="mcount" id="mcount<%= s %>">0/<%= decks %></div><% } %>
+          </div>
+          <% }) %>
         </div>
-        <div class="col">
-          <ul id="score" class="list-group"></ul>
+      </section>
+
+      <section class="box">
+        <h3>Score &middot; M = mindi, H = hands</h3>
+        <div class="score-grid">
+          <ul id="players" class="plist"></ul>
+          <ul id="score" class="plist"></ul>
+          <% if (admin) { %>
+          <div id="scoreManage"></div>
+          <% } %>
         </div>
         <% if (admin) { %>
-        <div class="col" id="scoreManage"></div>
+        <button class="btn gold" id="send" type="button" onclick="send()">Send Score</button>
         <% } %>
-      </div>
+      </section>
+
+      <p class="note">
+        Game starts <%= autoStartSeconds %>s after the room is full, or when the owner presses Start.
+      </p>
+    </aside>
+
+    <main class="stage">
       <% if (admin) { %>
-      <button class="btn btn-success" id="send" type="submit" onclick="send()">Send Score</button>
+      <div class="controls">
+        <button class="btn primary" id="start" type="button" onclick="clearScoreboard()">Start New Game</button>
+        <button class="btn dark" id="end" type="button" onclick="endGame()">End Game</button>
+      </div>
       <% } %>
-    </div>
+
+      <section class="table">
+        <div class="felt"></div>
+
+        <div class="hukam-box">
+          <span>Hukam</span>
+          <img id="hukam" src="/images/NA.png" alt="Trump suit">
+        </div>
+
+        <% for (var k = 0; k < maxPlayers; ++k) {
+             var angle = 2 * Math.PI * k / maxPlayers;
+             var x = 50 - 39 * Math.sin(angle);
+             var y = 50 + 37 * Math.cos(angle); %>
+        <div class="seat" id="player<%= k + 1 %>detail" style="left:<%= x.toFixed(1) %>%;top:<%= y.toFixed(1) %>%">
+          <h6 id="player<%= k + 1 %>">Player <%= k + 1 %></h6>
+          <img id="player<%= k + 1 %>img" src="/images/avtar.png" alt="">
+        </div>
+        <% } %>
+
+        <div id="countdown" style="display:none"></div>
+        <div id="playCorner"></div>
+      </section>
+
+      <section class="hand-wrap">
+        <div id="imgStack"></div>
+      </section>
+    </main>
   </div>
 
-  <div class="right">
-    <% if (admin) { %>
-    <div class="container">
-      <button class="btn btn-success" id="start" type="submit" onclick="clearScoreboard()">Start New Game</button>
-      <button class="btn btn-danger" id="end" type="submit" onclick="endGame()">End Game</button>
-    </div>
-    <% } %>
-
-    <div id="countdown" style="display:none"></div>
-    <div id="playCorner"></div>
-    <div class="container" style="position:absolute;bottom:20px;left:10px">
-      <h6>Hukam</h6>
-      <img id="hukam" src="/images/NA.png" height="50px" width="50px" style="border:1px solid black">
-    </div>
-
-    <% for (var k = 0; k < maxPlayers; ++k) {
-         var angle = 2 * Math.PI * k / maxPlayers;
-         var x = 50 - 38 * Math.sin(angle);
-         var y = 33 + 24 * Math.cos(angle); %>
-    <div class="seat" id="player<%= k + 1 %>detail" style="left:<%= x.toFixed(1) %>%;top:<%= y.toFixed(1) %>%">
-      <h6 id="player<%= k + 1 %>">Player <%= k + 1 %></h6>
-      <img id="player<%= k + 1 %>img" src="/images/avtar.png" height="80px" width="80px" style="border:1px solid black;border-radius: 50px;">
-    </div>
-    <% } %>
-
-    <div id="imgStack" style="position:absolute;bottom:20px;right:20px;"></div>
-    <div id="snackbar"></div>
-  </div>
+  <div id="backdrop"></div>
+  <div id="snackbar"></div>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/mindi.js"></script>
+  <script>
+    (function () {
+      var panel = document.getElementById('sidePanel');
+      var backdrop = document.getElementById('backdrop');
+      function setPanel(open) {
+        panel.classList.toggle('open', open);
+        backdrop.classList.toggle('show', open);
+      }
+      document.getElementById('panelToggle').addEventListener('click', function () { setPanel(true); });
+      document.getElementById('panelClose').addEventListener('click', function () { setPanel(false); });
+      backdrop.addEventListener('click', function () { setPanel(false); });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setPanel(false); });
+
+      // Tap the room chip to copy the code
+      document.getElementById('copyCode').addEventListener('click', function () {
+        var code = document.getElementById('roomCode').textContent;
+        function done() {
+          document.getElementById('snackbar').textContent = 'Room code ' + code + ' copied';
+          showToast();
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(code).then(done, done);
+        } else {
+          done();
+        }
+      });
+    })();
+  </script>
 </body>
 </html>

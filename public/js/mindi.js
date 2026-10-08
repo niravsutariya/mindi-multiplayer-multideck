@@ -143,14 +143,19 @@ socket.on('player',playerList =>{
         var x = document.createElement("INPUT");
         x.setAttribute("type", "number");
         x.setAttribute('id',"add"+playerList[i].player)
+        x.setAttribute('placeholder','+');
+        x.setAttribute('inputmode','numeric');
         document.getElementById('scoreManage').appendChild(x);
       }
+      var teamClass = (playerNames.length%2==0) ? 'teamA' : 'teamB';   //seats alternate between the teams
       playerNames.push(playerList[i].player)
       if(playerList[i].player == username)
         myrank = i;
       node.appendChild(document.createTextNode(playerList[i].player));
+      node.className = teamClass;
       score[playerList[i].player] = 0;
       node2.appendChild(document.createTextNode(playerList[i].player));
+      node2.className = teamClass;
       node3.appendChild(document.createTextNode(formatScore(score[playerList[i].player])));
       node.setAttribute("id",playerList[i].player);
       node3.setAttribute("id","score"+playerList[i].player);
@@ -183,9 +188,10 @@ socket.on('sendData',(data,e)=>{
   elem.setAttribute('id',unique);
   imgStack.appendChild(elem);
   //Overlap cards more when the hand is big (multiple decks) so it still fits on screen
-  var handWidth = Math.min(window.innerWidth*0.8 - 180, 900);
-  var step = Math.max(14, Math.min(40, Math.floor((handWidth - 150)/Math.max(expectedCards-1,1))));
-  document.getElementById(unique).style.margin = "0 0 0 "+ (-(150 - step))+"px";
+  var cardW = elem.offsetWidth || 120;
+  var handWidth = Math.min(imgStack.parentElement.clientWidth - 24, 1000);
+  var step = Math.max(18, Math.min(cardW*0.33, Math.floor((handWidth - cardW)/Math.max(expectedCards-1,1))));
+  document.getElementById(unique).style.marginLeft = (unique==0 ? 0 : -(cardW - step))+"px";
   td = document.getElementById(unique);
   if (typeof window.addEventListener === 'function'){
     (function (_td) {
@@ -293,14 +299,10 @@ socket.on('msg',(data,toast)=>{
   }
   var name = document.getElementById(turn);
   for(i=0;i<playerNames.length;++i){
-    document.getElementById(playerNames[i]).style.border = "none";
-    if(document.getElementById('player'+(i+1)).innerHTML == turn){
-      document.getElementById('player'+(i+1)+'img').style.border = "thick solid #0000FF";
-    }
-    else
-      document.getElementById('player'+(i+1)+'img').style.border = "none";
+    document.getElementById(playerNames[i]).classList.remove('turn');
+    document.getElementById('player'+(i+1)+'detail').classList.toggle('turn', document.getElementById('player'+(i+1)).innerHTML == turn);
   }
-  name.style.border = "thick solid #0000FF"
+  name.classList.add('turn');
   
 
 })
@@ -309,11 +311,8 @@ socket.on('msg',(data,toast)=>{
 socket.on('cardMsg',data=>{
   var elem = document.createElement("img");
   elem.src = data.data;
-  elem.setAttribute("height", "200");
-  elem.setAttribute("width", "150");
   playCorner.appendChild(elem);
   elem.setAttribute('id','play'+count);
-  document.getElementById('play'+count).style.margin = "0 0 0 "+ (-100)+"px";
   ++count;
   if(admin=='true'){
     let suit = (data.data).split("/").pop().split(".")[0];
@@ -354,7 +353,8 @@ socket.on('cardMsg',data=>{
     count = 0;
     turn = "";
     for(i=0;i<playerNames.length;++i){
-      document.getElementById(playerNames[i]).style.border = "none";
+      document.getElementById(playerNames[i]).classList.remove('turn');
+      document.getElementById('player'+(i+1)+'detail').classList.remove('turn');
     }
 
     setTimeout(doit,2000);
@@ -427,7 +427,7 @@ function clearEverything(){
   while (imgStack.hasChildNodes())
     imgStack.removeChild(imgStack.firstChild);
   for(i=0;i<playerNames.length;++i){
-    document.getElementById(playerNames[i]).style.border = "none";
+    document.getElementById(playerNames[i]).classList.remove('turn');
   }
   counterSuit['S'] = 0;
   counterSuit['D'] = 0;
@@ -584,6 +584,7 @@ socket.on('getUI',()=>{
   for(j=1;j<=playerNames.length;++j){
     document.getElementById('player'+j).innerHTML = playerNames[i];
     document.getElementById('player'+j+'detail').style.visibility = 'visible';
+    document.getElementById('player'+j+'detail').className = 'seat ' + (i%2==0 ? 'teamA' : 'teamB');
     i= (++i)%playerNames.length;
   }
 })
@@ -612,7 +613,9 @@ socket.on('firstTurn',(card1,card2,index)=>{
   needHide = (mode=='hide' && turn==username);
   swal.fire({
     title: s,
-    html:"<div class=row><div class=col my-auto><img src='/images/"+card1.name+"' height=\"200px\" width=\"150px\"></div><div class=col my-auto><img src='/images/"+card2.name+"' height=\"200px\" width=\"150px\"></div></div>  <br> <div class=row><div class=col my-auto>Team A</div><div class=col my-auto>Team B</div></div>",
+    html:"<div style='display:flex;justify-content:center;gap:16px'>"+
+         "<div><img src='/images/"+card1.name+"' style='width:100px;max-width:38vw;border-radius:8px'><br><b>Team A</b></div>"+
+         "<div><img src='/images/"+card2.name+"' style='width:100px;max-width:38vw;border-radius:8px'><br><b>Team B</b></div></div>",
   }).then(function(){
     if(needHide){
       Swal.fire({

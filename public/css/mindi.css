@@ -1,0 +1,732 @@
+/* Mindi game screen - same felt green / gold / red / cream theme as the home page.
+   Mobile first: the side panel is a slide-in drawer on phones and tablets and a
+   fixed sidebar on desktop. */
+
+:root {
+  --gold: #f6d365;
+  --gold-dark: #b8962f;
+  --red: #b3202a;
+  --red-dark: #7d1219;
+  --cream: #fffdf7;
+  --sand: #ece6d3;
+  --ink: #222;
+  --muted: #6b6450;
+  --card-w: 118px;   /* cards in my hand */
+  --trick-w: 92px;   /* cards played on the table */
+  --avatar: 64px;
+  --side-w: 310px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body.game {
+  font-family: "Segoe UI", Roboto, Arial, Helvetica, sans-serif;
+  color: #fff;
+  background: radial-gradient(ellipse at center, #1f7a4d 0%, #0f4d2f 60%, #072b1a 100%) fixed;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ---------- buttons ---------- */
+.btn {
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.btn:active {
+  transform: translateY(2px);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn.primary {
+  background: var(--red);
+  color: #fff;
+  box-shadow: 0 4px 0 var(--red-dark);
+}
+
+.btn.gold {
+  background: var(--gold);
+  color: #3a2d00;
+  box-shadow: 0 4px 0 var(--gold-dark);
+}
+
+.btn.dark {
+  background: #1b1b1b;
+  color: #fff;
+  box-shadow: 0 4px 0 #000;
+}
+
+.btn.small {
+  padding: 7px 12px;
+  font-size: 13px;
+}
+
+/* ---------- top bar ---------- */
+.topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, 0.35);
+  border-bottom: 2px solid rgba(246, 211, 101, 0.55);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.brand {
+  margin-right: auto;
+  color: var(--gold);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+
+.chip {
+  display: inline-block;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+}
+
+.chip b {
+  color: var(--red);
+  letter-spacing: 2px;
+}
+
+button.chip {
+  cursor: pointer;
+  border: 2px solid var(--gold);
+}
+
+#panelToggle {
+  display: none;
+}
+
+/* ---------- layout ---------- */
+.layout {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.controls {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 12px 0;
+}
+
+/* ---------- side panel ---------- */
+.side {
+  flex: none;
+  width: var(--side-w);
+  background: var(--cream);
+  color: var(--ink);
+  border-right: 3px solid var(--gold);
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.side-head h2 {
+  margin: 0;
+  color: var(--red);
+  font-size: 20px;
+}
+
+#panelClose {
+  display: none;
+  border: 0;
+  background: var(--sand);
+  color: var(--ink);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.box {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 2px solid var(--sand);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.box h3 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.note {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.room-line {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin: 0 4px 0 8px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.dot.a,
+.teamA::before {
+  background: var(--red);
+}
+
+.dot.b,
+.teamB::before {
+  background: #e0a800;
+}
+
+.plist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.plist li {
+  margin-bottom: 6px;
+  padding: 7px 10px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: #f6f1df;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plist li.teamA::before,
+.plist li.teamB::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+}
+
+.plist li.turn {
+  border-color: var(--red);
+  background: #fff1f1;
+}
+
+/* mindi (10s) collected so far */
+.mindi-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  text-align: center;
+}
+
+.mindi-row img {
+  display: block;
+  width: 100%;
+  max-width: 58px;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  margin: 0 auto;
+  border: 1px solid #333;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.mcount {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* scoreboard: names | score | (owner) add points */
+.score-grid {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.score-grid ul {
+  flex: 1;
+  min-width: 0;
+}
+
+.score-grid li {
+  height: 36px;
+  line-height: 32px;
+  padding: 0 8px;
+}
+
+#score li {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+#scoreManage {
+  flex: none;
+  width: 62px;
+}
+
+#scoreManage input {
+  display: block;
+  width: 100%;
+  height: 36px;
+  margin-bottom: 6px;
+  border: 2px solid var(--sand);
+  border-radius: 8px;
+  text-align: center;
+  font-size: 15px;
+}
+
+#scoreManage input:focus {
+  border-color: var(--red);
+  outline: none;
+}
+
+#send {
+  width: 100%;
+  margin-top: 8px;
+}
+
+/* ---------- table ---------- */
+.table {
+  position: relative;
+  flex: 1;
+  min-height: 230px;
+}
+
+.felt {
+  position: absolute;
+  left: 11%;
+  right: 11%;
+  top: 13%;
+  bottom: 13%;
+  border: 6px solid var(--red);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, #2fa468 0%, #1b8350 55%, #136138 100%);
+  box-shadow: 0 0 0 3px var(--gold), inset 0 0 50px rgba(0, 0, 0, 0.35), 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+.hukam-box {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 10px;
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+#hukam {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #fff;
+}
+
+/* players sitting around the table */
+.seat {
+  position: absolute;
+  z-index: 2;
+  width: 96px;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+
+.seat h6 {
+  margin: 0 0 3px;
+  overflow: hidden;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+}
+
+.seat.teamA h6::before,
+.seat.teamB h6::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+}
+
+.seat.teamA h6::before {
+  background: var(--red);
+}
+
+.seat.teamB h6::before {
+  background: #e0a800;
+}
+
+.seat img {
+  width: var(--avatar);
+  height: var(--avatar);
+  border: 3px solid rgba(255, 255, 255, 0.45);
+  border-radius: 50%;
+  background: #fff;
+  object-fit: cover;
+  transition: box-shadow 0.2s, border-color 0.2s;
+}
+
+.seat.turn img {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 4px rgba(246, 211, 101, 0.45), 0 0 20px rgba(246, 211, 101, 0.9);
+}
+
+/* cards played in the current round, centered on the table */
+#playCorner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  max-width: 62%;
+  transform: translate(-50%, -50%);
+}
+
+#playCorner img {
+  flex: none;
+  width: var(--trick-w);
+  height: calc(var(--trick-w) * 1.333);
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+}
+
+#playCorner img + img {
+  margin-left: calc(var(--trick-w) * -0.55);
+}
+
+/* "game starts in N" banner */
+#countdown {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 4;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: 80%;
+  padding: 12px 22px;
+  border: 2px solid var(--gold);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  font-size: 18px;
+  text-align: center;
+}
+
+#countdown b {
+  color: var(--gold);
+  font-size: 32px;
+}
+
+/* ---------- my hand ---------- */
+.hand-wrap {
+  flex: none;
+  padding: 0 12px 12px;
+}
+
+#imgStack {
+  display: flex;
+  padding-top: 34px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* centers the hand when it fits and lets it scroll when it does not */
+#imgStack::before {
+  content: "";
+  margin-left: auto;
+}
+
+#imgStack::after {
+  content: "";
+  margin-right: auto;
+}
+
+#imgStack img {
+  flex: none;
+  width: var(--card-w);
+  height: calc(var(--card-w) * 1.333);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+  transition: transform 0.12s;
+  cursor: pointer;
+}
+
+#imgStack img:hover {
+  transform: translateY(-26px);
+}
+
+/* ---------- toast + popups ---------- */
+#snackbar {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 60;
+  visibility: hidden;
+  max-width: 90vw;
+  padding: 12px 20px;
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+  background: rgba(20, 20, 20, 0.92);
+  color: #fff;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+#snackbar.show {
+  visibility: visible;
+  animation: fadein 0.4s, fadeout 0.4s 2.6s;
+}
+
+@keyframes fadein {
+  from { bottom: 0; opacity: 0; }
+  to { bottom: 24px; opacity: 1; }
+}
+
+@keyframes fadeout {
+  from { bottom: 24px; opacity: 1; }
+  to { bottom: 0; opacity: 0; }
+}
+
+.swal2-popup {
+  border: 3px solid var(--gold);
+  border-radius: 16px;
+  font-family: "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+.swal2-styled.swal2-confirm {
+  background-color: var(--red) !important;
+  border-radius: 8px;
+  box-shadow: 0 3px 0 var(--red-dark);
+}
+
+#backdrop {
+  display: none;
+}
+
+/* ---------- tablets and phones: side panel becomes a drawer ---------- */
+@media (max-width: 899px) {
+  :root {
+    --card-w: 96px;
+    --trick-w: 70px;
+    --avatar: 52px;
+  }
+
+  #panelToggle {
+    display: inline-block;
+  }
+
+  #panelClose {
+    display: block;
+  }
+
+  .side {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(90vw, 340px);
+    border-right: 0;
+    border-left: 3px solid var(--gold);
+    box-shadow: -10px 0 30px rgba(0, 0, 0, 0.5);
+    transform: translateX(105%);
+    transition: transform 0.25s ease;
+  }
+
+  .side.open {
+    transform: none;
+  }
+
+  #backdrop.show {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    background: rgba(0, 0, 0, 0.55);
+  }
+}
+
+@media (max-width: 560px) {
+  :root {
+    --card-w: 80px;
+    --trick-w: 54px;
+    --avatar: 42px;
+  }
+
+  .brand,
+  .hide-xs {
+    display: none;
+  }
+
+  .topbar {
+    padding: 8px;
+  }
+
+  #panelToggle {
+    margin-left: auto;
+  }
+
+  .chip {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+
+  .seat {
+    width: 74px;
+  }
+
+  .seat h6 {
+    font-size: 11px;
+  }
+
+  .seat img {
+    border-width: 2px;
+  }
+
+  .hukam-box {
+    padding: 4px 7px;
+    font-size: 10px;
+  }
+
+  #hukam {
+    width: 30px;
+    height: 30px;
+  }
+
+  #countdown {
+    padding: 9px 14px;
+    font-size: 15px;
+  }
+
+  #countdown b {
+    font-size: 26px;
+  }
+
+  .hand-wrap {
+    padding: 0 6px 8px;
+  }
+
+  #imgStack {
+    padding-top: 28px;
+  }
+}
+
+/* phones held sideways: very little height, so shrink everything */
+@media (max-height: 520px) {
+  :root {
+    --card-w: 62px;
+    --trick-w: 44px;
+    --avatar: 34px;
+  }
+
+  .topbar {
+    padding: 4px 8px;
+  }
+
+  .controls {
+    padding-top: 6px;
+  }
+
+  .btn {
+    padding: 6px 12px;
+  }
+
+  .seat h6 {
+    display: none;
+  }
+
+  .table {
+    min-height: 150px;
+  }
+
+  #imgStack {
+    padding-top: 20px;
+  }
+
+  .hand-wrap {
+    padding-bottom: 4px;
+  }
+}
