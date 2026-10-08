@@ -736,12 +736,27 @@ button.chip {
   border-radius: 8px;
   background: #fff;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
-  transition: transform 0.12s;
+  transition: transform 0.12s, filter 0.15s, box-shadow 0.15s;
   cursor: pointer;
+}
+
+/* my turn: cards I can play glow and rise a little, the others are dimmed */
+#imgStack img.playable {
+  transform: translateY(-12px);
+  box-shadow: 0 0 0 3px var(--gold), 0 0 16px rgba(246, 211, 101, 0.9), 0 4px 10px rgba(0, 0, 0, 0.5);
+}
+
+#imgStack img.blocked {
+  filter: brightness(0.5) saturate(0.6);
+  cursor: not-allowed;
 }
 
 #imgStack img:hover {
   transform: translateY(-26px);
+}
+
+#imgStack img.blocked:hover {
+  transform: none;
 }
 
 /* ---------- toast + popups ---------- */
@@ -1028,8 +1043,16 @@ button.chip {
     border-radius: 5px;
   }
 
+  #imgStack img.playable {
+    transform: translateY(-6px);
+  }
+
   #imgStack img:hover {
     transform: translateY(-12px);
+  }
+
+  #imgStack img.blocked:hover {
+    transform: none;
   }
 
   #snackbar {

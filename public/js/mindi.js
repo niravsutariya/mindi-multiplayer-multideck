@@ -214,6 +214,30 @@ socket.on('sendData',(data,e)=>{
   cardsCount = totalCards;
 })
 
+//On my turn: highlights the cards I am allowed to play and dims the others.
+//Leading a hand: every card. Otherwise I must follow the led suit if I still have it.
+function updatePlayable(){
+  var imgs = document.getElementById('imgStack').getElementsByTagName('img');
+  var myTurn = (turn == username);
+  var ledSuit = null;
+  var led = document.getElementById('play0');
+  if(myTurn && count>0 && led){
+    var ledName = led.src.split("/").pop().split(".")[0];
+    ledSuit = ledName[ledName.length-1];
+  }
+  var mustFollow = ledSuit && counterSuit[ledSuit] > 0;
+  for(var k=0;k<imgs.length;++k){
+    var card = imgs[k];
+    var ok = false;
+    if(myTurn && card.style.visibility != 'hidden'){
+      var nm = card.src.split("/").pop().split(".")[0];
+      ok = !mustFollow || nm[nm.length-1] == ledSuit;
+    }
+    card.classList.toggle('playable', ok);
+    card.classList.toggle('blocked', myTurn && !ok && card.style.visibility != 'hidden');
+  }
+}
+
 //Puts a card in my hand. `sorted` places it next to the cards of its suit (used when the hidden card comes back).
 function addCardToHand(data, sorted){
   var imgStack = document.getElementById('imgStack');
@@ -263,6 +287,7 @@ function addCardToHand(data, sorted){
 
         elem.style.visibility='hidden'
         turn = playerNames[(myrank+1)%(playerNames.length)];
+        updatePlayable();                    //it is not my turn any more
         socket.emit('turn',turn,false);
         socket.emit('card',elem.src,username);
       }
@@ -318,8 +343,7 @@ socket.on('msg',(data,toast)=>{
     document.getElementById('player'+(i+1)+'detail').classList.toggle('turn', document.getElementById('player'+(i+1)).innerHTML == turn);
   }
   name.classList.add('turn');
-  
-
+  updatePlayable();
 })
 
 //This will called when player played some card
@@ -374,6 +398,7 @@ socket.on('cardMsg',data=>{
 
     setTimeout(doit,2000);
   }
+  updatePlayable();
 })
 
 function getWeight(suit){
@@ -395,6 +420,7 @@ function getWeight(suit){
 socket.on('clearBoard',()=>{
   while (playCorner.hasChildNodes())
     playCorner.removeChild(playCorner.firstChild);
+  updatePlayable();
 })
 
 //Asking user for next turn
@@ -621,6 +647,7 @@ socket.on('hukamReturn',(card)=>{
   counterSuit[card.suit]++;
   cards[card.suit].push(card);
   addCardToHand(card, true);
+  updatePlayable();
 })
 
 function endGame(){
