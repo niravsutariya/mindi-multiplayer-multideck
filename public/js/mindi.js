@@ -185,7 +185,91 @@ function layoutHand(){
   var step = Math.max(18, Math.min(cardW*0.5, Math.floor((handWidth - cardW)/Math.max(n-1,1))));
   for(var k=0;k<imgs.length;++k)
     imgs[k].style.marginLeft = (k==0 ? 0 : -(cardW - step))+"px";
+  layoutPlayed();
 }
+
+//Cards already played on the table: a small gap between them, closing up only when they would not fit
+function layoutPlayed(){
+  var played = playCorner.getElementsByTagName('img');
+  if(played.length == 0) return;
+  var cardW = played[0].getBoundingClientRect().width || 60;
+  var gap = Math.max(6, Math.round(cardW*0.12));
+  var room = playCorner.parentElement.clientWidth * 0.62;       //same limit as #playCorner in the css
+  var step = cardW + gap;
+  if(played.length > 1)
+    step = Math.min(step, Math.floor((room - cardW)/(played.length-1)));
+  for(var k=0;k<played.length;++k)
+    played[k].style.marginLeft = (k==0 ? 0 : step - cardW)+"px";
+}
+
+//---------------- bell sound for my turn ----------------
+var soundOn = true;
+try { soundOn = window.localStorage.getItem('mindiSound') !== 'off'; } catch(e) {}
+var audioCtx = null;
+
+function getAudio(){
+  if(!audioCtx){
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if(!Ctx) return null;
+    audioCtx = new Ctx();
+  }
+  if(audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+//Browsers only allow sound after a tap, so the first tap or key press unlocks it
+['pointerdown','touchstart','keydown'].forEach(function(evt){
+  document.addEventListener(evt, function unlock(){
+    getAudio();
+    document.removeEventListener(evt, unlock);
+  }, {passive:true});
+});
+
+//Two soft bell strikes made with the Web Audio API (no sound file needed)
+function ringBell(){
+  if(!soundOn) return;
+  var ctx = getAudio();
+  if(!ctx || ctx.state !== 'running') return;
+  var master = ctx.createGain();
+  master.gain.value = 0.35;
+  master.connect(ctx.destination);
+  [[0, 988],[0.2, 1319]].forEach(function(strike){
+    var start = ctx.currentTime + strike[0];
+    [[1,0.6,1.5],[2.76,0.25,0.9],[5.4,0.1,0.5]].forEach(function(part){
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = strike[1]*part[0];
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(part[1], start+0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start+part[2]);
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(start);
+      osc.stop(start+part[2]+0.05);
+    });
+  });
+  if(navigator.vibrate) navigator.vibrate(150);
+}
+
+//Icon button in the top bar: sound on / off
+(function(){
+  var btn = document.getElementById('soundToggle');
+  if(!btn) return;
+  function paint(){
+    btn.classList.toggle('off', !soundOn);
+    var label = soundOn ? 'Turn bell sound off' : 'Turn bell sound on';
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+  }
+  paint();
+  btn.addEventListener('click', function(){
+    soundOn = !soundOn;
+    try { window.localStorage.setItem('mindiSound', soundOn ? 'on' : 'off'); } catch(e) {}
+    paint();
+    if(soundOn) ringBell();                 //short preview
+  });
+})();
 
 var layoutTimer = null;
 function layoutHandSoon(){
@@ -344,6 +428,7 @@ socket.on('msg',(data,toast)=>{
   }
   name.classList.add('turn');
   updatePlayable();
+  if(turn == username) ringBell();      //it is my turn to play
 })
 
 //This will called when player played some card
@@ -351,6 +436,7 @@ socket.on('cardMsg',data=>{
   var elem = document.createElement("img");
   elem.src = data.data;
   playCorner.appendChild(elem);
+  layoutPlayed();
   elem.setAttribute('id','play'+count);
   ++count;
   if(admin=='true'){
