@@ -30,6 +30,11 @@
   background: var(--card-bg, #fff);
 }
 
+/* the rest of the hand closes up smoothly when a card has been played */
+#imgStack img {
+  transition: transform 0.12s, filter 0.15s, box-shadow 0.15s, margin-left 0.2s ease;
+}
+
 /* keep the soft table shadow tight to the rounded card */
 #imgStack img,
 #playCorner img {

@@ -37,6 +37,7 @@ var turn,username,myrank,count = 0,totalCards=0,cardsCount = 0,unique = 0,expect
 var player1,player2,mindi=false;
 var playerNames = [];
 var counterSuit = [];
+var handDealt = false;   //true once all my cards have arrived
 var lastPlay = null;   //the card I just played, so it can be given back if the server refuses it
 var mindiCollected = {S:0,D:0,C:0,H:0};
 counterSuit['S'] = 0;
@@ -86,7 +87,7 @@ socket.on('nameAccepted',(name)=>{
 
 //The server only allows one card per turn: if it refused mine, I get the card back
 socket.on('cardRejected',()=>{
-  if(!lastPlay) return;
+  if(!lastPlay || !lastPlay.elem) return;
   if(lastPlay.ghost && lastPlay.ghost.parentNode) lastPlay.ghost.parentNode.removeChild(lastPlay.ghost);
   lastPlay.elem.style.visibility='visible';
   counterSuit[lastPlay.suit]++;
@@ -172,7 +173,8 @@ function layoutHand(){
   if(imgs.length == 0) return;
   var cardW = imgs[0].getBoundingClientRect().width || 120;
   var handWidth = Math.min(imgStack.parentElement.clientWidth - 24, 1000);
-  var n = Math.max(imgs.length, expectedCards || 0);
+  //while the cards are still being dealt the spacing already counts the cards to come; later only what is left
+  var n = handDealt ? imgs.length : Math.max(imgs.length, expectedCards || 0);
   var step = Math.max(18, Math.min(cardW*0.5, Math.floor((handWidth - cardW)/Math.max(n-1,1))));
   for(var k=0;k<imgs.length;++k)
     imgs[k].style.marginLeft = (k==0 ? 0 : -(cardW - step))+"px";
@@ -288,8 +290,11 @@ socket.on('sendData',(data,e)=>{
   cards[data.suit].push(data);
   addCardToHand(data, false);
   ++totalCards;
-  if(totalCards == expectedCards)
+  if(totalCards == expectedCards){
     setCards();
+    handDealt = true;
+    layoutHand();
+  }
   cardsCount = totalCards;
 })
 
@@ -524,6 +529,12 @@ socket.on('cardMsg',data=>{
     handLeft[data.username] = Math.max(0, handLeft[data.username]-1);
     renderHandCounts();
   }
+  //my card is on the table for everybody now: take it out of my hand so the rest closes up and stays centred
+  if(data.username == username && lastPlay && lastPlay.elem && lastPlay.elem.parentNode){
+    lastPlay.elem.parentNode.removeChild(lastPlay.elem);
+    lastPlay.elem = null;
+    layoutHand();
+  }
   if(admin=='true'){
     let suit = (data.data).split("/").pop().split(".")[0];
     let suitindex = suit.length -1;
@@ -646,6 +657,9 @@ function clearEverything(){
 
   count = 0;
   totalCards = 0;
+  handDealt = false;
+  lastPlay = null;
+  hiddenFrom = '';
   turn = "";
   unique = 0;
   hukam ='';
@@ -740,7 +754,14 @@ socket.on('hukamShow',(data)=>{
 })
 
 //Hide mode: the system hid a card face down, nobody knows its suit until it is revealed
+var hiddenFrom = '';      //whose hand the face-down card was taken from (until it is revealed)
 socket.on('hukamHidden',(holder)=>{
+  //the face-down card is not in that player's hand, so their card count is one less until it is revealed
+  hiddenFrom = holder || '';
+  if(hiddenFrom in handLeft){
+    handLeft[hiddenFrom] = Math.max(0, handLeft[hiddenFrom]-1);
+    renderHandCounts();
+  }
   document.getElementById('hukam').src = '/images/cards/back.svg';
   setHukamBox(true);
   setHukamFrom(holder ? holder+"'s card" : '');
@@ -760,6 +781,12 @@ function setHukamFrom(text){
 //Hide mode: the hidden card is revealed. It flies from the Hukam box to the middle of the table,
 //turns face up, stays a few seconds and then disappears.
 socket.on('hiddenReveal',(card)=>{
+  //the card goes back to its owner's hand: their count is up by one again
+  if(hiddenFrom && hiddenFrom in handLeft){
+    handLeft[hiddenFrom] += 1;
+    renderHandCounts();
+  }
+  hiddenFrom = '';
   showRevealedTrump(card);
 })
 
