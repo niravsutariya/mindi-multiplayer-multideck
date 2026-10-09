@@ -720,6 +720,18 @@ button.chip {
   to { opacity: 1; transform: none; }
 }
 
+/* a card travelling from a hand to the table */
+.fly-card {
+  position: fixed;
+  z-index: 40;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  transition: left 0.42s cubic-bezier(0.2, 0.8, 0.3, 1), top 0.42s cubic-bezier(0.2, 0.8, 0.3, 1),
+              width 0.42s ease-out, height 0.42s ease-out;
+}
+
 /* hidden trump card flying from the Hukam box to the middle of the table */
 .reveal-card {
   position: fixed;

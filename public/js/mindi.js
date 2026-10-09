@@ -87,6 +87,7 @@ socket.on('nameAccepted',(name)=>{
 //The server only allows one card per turn: if it refused mine, I get the card back
 socket.on('cardRejected',()=>{
   if(!lastPlay) return;
+  if(lastPlay.ghost && lastPlay.ghost.parentNode) lastPlay.ghost.parentNode.removeChild(lastPlay.ghost);
   lastPlay.elem.style.visibility='visible';
   counterSuit[lastPlay.suit]++;
   lastPlay = null;
@@ -367,7 +368,21 @@ function addCardToHand(data, sorted){
         counterSuit[suit[suitIndex]]--;
 
         elem.style.visibility='hidden'
-        lastPlay = {elem: elem, suit: suit[suitIndex]};
+        var rect = elem.getBoundingClientRect();     //where the card flies from
+        lastPlay = {elem: elem, suit: suit[suitIndex], rect: rect, ghost: null};
+        if(!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
+          //a copy stays where the card was until the server confirms the play, then it flies to the table
+          var ghost = document.createElement('img');
+          ghost.className = 'fly-card';
+          ghost.src = elem.src;
+          ghost.style.left = rect.left+'px';
+          ghost.style.top = rect.top+'px';
+          ghost.style.width = rect.width+'px';
+          ghost.style.height = rect.height+'px';
+          document.body.appendChild(ghost);
+          lastPlay.ghost = ghost;
+          setTimeout(function(){ if(ghost.parentNode) ghost.parentNode.removeChild(ghost); }, 4000);   //never leave it behind
+        }
         turn = playerNames[(myrank+1)%(playerNames.length)];
         updatePlayable();                    //it is not my turn any more
         socket.emit('turn',turn,false);
@@ -441,12 +456,59 @@ function checkAutoReveal(){
   socket.emit('revealTrump');
 }
 
+//A played card travels to its place on the table: from my hand if it is mine,
+//otherwise from the avatar of the player who played it
+function flyPlayedCard(target, who){
+  if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var to = target.getBoundingClientRect();
+  var from = null;
+  if(who == username && lastPlay && lastPlay.rect){
+    from = lastPlay.rect;
+  }
+  else{
+    for(var s=1;s<=maxPlayers;++s){
+      if(document.getElementById('player'+s).textContent == who){
+        var a = document.getElementById('player'+s+'img').getBoundingClientRect();
+        var w = a.width, h = Math.round(w*1.333);       //starts as a small card on the avatar
+        from = {left: a.left, top: a.top + a.height/2 - h/2, width: w, height: h};
+        break;
+      }
+    }
+  }
+  if(!from || !from.width || !to.width) return;
+
+  var fly = (who == username && lastPlay && lastPlay.ghost) ? lastPlay.ghost : null;   //my card is already waiting in place
+  if(!fly){
+    fly = document.createElement('img');
+    fly.className = 'fly-card';
+    fly.src = target.src;
+    fly.style.left = from.left+'px';
+    fly.style.top = from.top+'px';
+    fly.style.width = from.width+'px';
+    fly.style.height = from.height+'px';
+    document.body.appendChild(fly);
+  }
+  if(who == username && lastPlay) lastPlay.ghost = null;
+  target.style.animation = 'none';
+  target.style.visibility = 'hidden';            //the real card shows when the flying one arrives
+  fly.getBoundingClientRect();                   //start position is painted before it moves
+  fly.style.left = to.left+'px';
+  fly.style.top = to.top+'px';
+  fly.style.width = to.width+'px';
+  fly.style.height = to.height+'px';
+  setTimeout(function(){
+    target.style.visibility = 'visible';
+    if(fly.parentNode) fly.parentNode.removeChild(fly);
+  }, 450);
+}
+
 //This will called when player played some card
 socket.on('cardMsg',data=>{
   var elem = document.createElement("img");
   elem.src = data.data;
   playCorner.appendChild(elem);
   layoutPlayed();
+  flyPlayedCard(elem, data.username);
   elem.setAttribute('id','play'+count);
   ++count;
   if(data.username in handLeft){
@@ -579,7 +641,7 @@ function clearEverything(){
   unique = 0;
   hukam ='';
   heldBack = false;
-  var flying = document.querySelectorAll('.reveal-card');
+  var flying = document.querySelectorAll('.reveal-card, .fly-card');
   for(var f=0;f<flying.length;++f) flying[f].parentNode.removeChild(flying[f]);
   cards = {
     'S':[],
