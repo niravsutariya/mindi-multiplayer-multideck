@@ -278,6 +278,10 @@ if(window.ResizeObserver){
 //This method will be called whenever cards are received.
 socket.on('sendData',(data,e)=>{
   expectedCards = e;
+  if(!Object.keys(handLeft).length){      //first card of a new deal: everybody holds e cards
+    playerNames.forEach(function(name){ handLeft[name] = e; });
+    renderHandCounts();
+  }
 
   counterSuit[data.suit]++;
   cards[data.suit].push(data);
@@ -417,7 +421,7 @@ socket.on('msg',(data,toast)=>{
   var name = document.getElementById(turn);
   for(i=0;i<playerNames.length;++i){
     document.getElementById(playerNames[i]).classList.remove('turn');
-    document.getElementById('player'+(i+1)+'detail').classList.toggle('turn', document.getElementById('player'+(i+1)).innerHTML == turn);
+    document.getElementById('player'+(i+1)+'detail').classList.toggle('turn', document.getElementById('player'+(i+1)).textContent == turn);
   }
   name.classList.add('turn');
   updatePlayable();
@@ -444,6 +448,10 @@ socket.on('cardMsg',data=>{
   layoutPlayed();
   elem.setAttribute('id','play'+count);
   ++count;
+  if(data.username in handLeft){
+    handLeft[data.username] = Math.max(0, handLeft[data.username]-1);
+    renderHandCounts();
+  }
   if(admin=='true'){
     let suit = (data.data).split("/").pop().split(".")[0];
     let suitindex = suit.length -1;
@@ -579,6 +587,8 @@ function clearEverything(){
     'H':[]
   }
   setSeatsVisibility('hidden');
+  handLeft = {};
+  renderHandCounts();
   ['S','H','C','D'].forEach(function(suit){
     document.getElementById(suit+'10').style.opacity = 0.5;
     document.getElementById(suit+'10').style.border = "1px solid black";
@@ -602,8 +612,7 @@ function clearEverything(){
 //Decides and shows the winning team: more mindi wins, equal mindi is decided by hands
 function showResult(){
   var t = teamTotals();
-  var scoreLines = "Mindi - Team A: "+t.mindiA+", Team B: "+t.mindiB+"<br>"+
-                   "Hands - Team A: "+t.handsA+", Team B: "+t.handsB+"<br>";
+  if(t.handsA + t.handsB == 0) return;       //nothing was played (e.g. a player left before the game started)
   var winner = -1;
   var why = '';
   if(t.mindiA != t.mindiB){
@@ -618,13 +627,16 @@ function showResult(){
     why = "Oh that was close. Both teams have the same mindi!<br>";
   }
 
-  if(winner == -1){
-    Swal.fire({ title: 'Scores!', html: scoreLines + "Game is Tie!" });
-    return;
-  }
-  Swal.fire({
-    title: teamNames(winner) + ' win' + (teamNames(winner).indexOf(',')==-1 ? 's' : '') + '!',
-    html: why + scoreLines,
+  //Full screen result: fireworks for the winners, the middle finger for the losers
+  var mine = playerNames.indexOf(username);
+  var outcome = (winner == -1 || mine == -1) ? 'tie' : ((mine%2 == winner) ? 'win' : 'lose');
+  var names = winner == -1 ? '' : teamNames(winner);
+  showEndScreen({
+    outcome: outcome,
+    winnerLine: winner == -1 ? "It's a tie!" :
+      'Team '+(winner==0?'A':'B')+' ('+names+') win'+(names.indexOf(',')==-1 ? 's' : '')+'!',
+    why: why.replace(/<br>/g,' ').trim(),
+    totals: t
   });
 }
 
@@ -737,12 +749,25 @@ socket.on('getUI',()=>{
       break;
   }
   for(j=1;j<=playerNames.length;++j){
-    document.getElementById('player'+j).innerHTML = playerNames[i];
+    document.getElementById('player'+j).textContent = playerNames[i];
     document.getElementById('player'+j+'detail').style.visibility = 'visible';
     document.getElementById('player'+j+'detail').className = 'seat ' + (i%2==0 ? 'teamA' : 'teamB');
     i= (++i)%playerNames.length;
   }
+  handLeft = {};          //card counts show once the cards are dealt
+  renderHandCounts();
 })
+
+//Small number on every seat: how many cards that player still holds
+var handLeft = {};
+function renderHandCounts(){
+  for(var s=1;s<=maxPlayers;++s){
+    var label = document.getElementById('player'+s+'cnt');
+    if(!label) continue;
+    var name = document.getElementById('player'+s).textContent;
+    label.textContent = (name in handLeft) ? handLeft[name] : '';
+  }
+}
 
 socket.on('mindiAccepted',data=>{
   for(i=0;i<data.length;++i){

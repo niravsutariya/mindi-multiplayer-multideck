@@ -14,6 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="Mindi">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/css/mindi.css">
+  <link rel="stylesheet" href="/css/result.css">
   <script src="/js/theme.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@9"></script>
 </head>
@@ -118,7 +119,10 @@
              var y = 50 + 37 * Math.cos(angle); %>
         <div class="seat" id="player<%= k + 1 %>detail" style="left:<%= x.toFixed(1) %>%;top:<%= y.toFixed(1) %>%">
           <h6 id="player<%= k + 1 %>">Player <%= k + 1 %></h6>
-          <img id="player<%= k + 1 %>img" src="/images/avtar.png" alt="">
+          <span class="avwrap">
+            <img id="player<%= k + 1 %>img" src="/images/avtar.png" alt="">
+            <b class="cnt" id="player<%= k + 1 %>cnt" title="Cards in hand"></b>
+          </span>
         </div>
         <% } %>
 
@@ -140,6 +144,7 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/mindi.js"></script>
+  <script src="/js/result.js"></script>
   <script>
     (function () {
       var panel = document.getElementById('sidePanel');

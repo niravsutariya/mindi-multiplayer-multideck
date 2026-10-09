@@ -1,0 +1,175 @@
+/* ---------- end of game screen (see /js/result.js) ---------- */
+.end-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+           max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  overflow: hidden;
+  animation: endFade 0.4s ease-out;
+}
+
+.end-win  { background: radial-gradient(circle at 50% 40%, rgba(40, 30, 90, 0.92), rgba(5, 5, 25, 0.97)); }
+.end-lose { background: radial-gradient(circle at 50% 40%, rgba(70, 20, 20, 0.92), rgba(15, 5, 5, 0.97)); }
+.end-tie  { background: radial-gradient(circle at 50% 40%, rgba(20, 60, 45, 0.92), rgba(4, 18, 12, 0.97)); }
+
+@keyframes endFade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.end-fireworks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.end-card {
+  position: relative;
+  z-index: 2;
+  width: min(420px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 18px 20px;
+  border: 3px solid var(--gold);
+  border-radius: 18px;
+  background: rgba(10, 10, 10, 0.72);
+  color: #f6f1de;
+  text-align: center;
+  box-shadow: 0 0 40px rgba(246, 211, 101, 0.35);
+  animation: endPop 0.6s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.end-lose .end-card {
+  border-color: #c0392b;
+  box-shadow: 0 0 40px rgba(192, 57, 43, 0.45);
+}
+
+@keyframes endPop {
+  from { transform: scale(0.5); opacity: 0; }
+  to   { transform: scale(1); opacity: 1; }
+}
+
+.end-icon {
+  font-size: min(22vmin, 110px);
+  line-height: 1.1;
+}
+
+.end-win .end-icon {
+  animation: trophy 1.2s ease-in-out infinite;
+}
+
+@keyframes trophy {
+  0%, 100% { transform: scale(1) rotate(-6deg); }
+  50%      { transform: scale(1.18) rotate(6deg); }
+}
+
+/* middle finger: jumps up from below, then keeps wagging */
+.end-icon.finger {
+  display: inline-block;
+  transform-origin: 50% 90%;
+  animation: fingerUp 0.9s cubic-bezier(0.2, 1.5, 0.4, 1) both,
+             fingerWag 0.5s ease-in-out 0.9s infinite alternate;
+}
+
+@keyframes fingerUp {
+  from { transform: translateY(160%) scale(0.4); opacity: 0; }
+  to   { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes fingerWag {
+  from { transform: rotate(-12deg) scale(1); }
+  to   { transform: rotate(12deg) scale(1.15); }
+}
+
+.end-title {
+  margin: 4px 0 2px;
+  color: var(--gold);
+  font-size: clamp(26px, 8vmin, 40px);
+  letter-spacing: 1px;
+}
+
+.end-lose .end-title { color: #ff8a80; }
+
+.end-sub {
+  margin: 4px 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.end-why {
+  margin: 4px 0;
+  color: #d8d2b8;
+  font-size: 14px;
+}
+
+.end-table {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 6px;
+  margin: 12px 0;
+  align-items: center;
+}
+
+.end-table b {
+  color: #b4ae96;
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.end-team {
+  text-align: left;
+  font-weight: 700;
+}
+
+.end-num {
+  padding: 6px 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.end-close {
+  min-width: 140px;
+}
+
+/* small fingers falling down behind the card */
+.end-drop {
+  position: absolute;
+  top: -12%;
+  z-index: 1;
+  opacity: 0.8;
+  pointer-events: none;
+  animation: dropDown linear infinite;
+}
+
+@keyframes dropDown {
+  from { transform: translateY(0) rotate(-20deg); }
+  to   { transform: translateY(125vh) rotate(25deg); }
+}
+
+@media (max-height: 520px) {
+  .end-card {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 16px;
+    align-items: center;
+    padding: 10px 16px;
+    text-align: left;
+  }
+  .end-icon { grid-row: span 6; font-size: 22vh; }
+  .end-table, .end-close { grid-column: 2; }
+  .end-table { margin: 6px 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .end-win .end-icon, .end-icon.finger, .end-drop { animation: none; }
+}
