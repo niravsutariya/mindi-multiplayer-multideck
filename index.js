@@ -17,9 +17,9 @@ const io = socket(server);
 
 //Game settings
 var MIN_PLAYERS = 4;
-var MAX_PLAYERS = 10;
+var MAX_PLAYERS = 12;
 var MIN_DECKS = 1;
-var MAX_DECKS = 4;
+var MAX_DECKS = 8;
 //Trump (hukam) modes: "katte" = first cut sets the trump, "hide" = hidden face-down card
 var MODES = ["katte", "hide"];
 var AUTO_START_SECONDS = 10; //game starts by itself this long after the room is full
