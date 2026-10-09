@@ -338,6 +338,7 @@ function addCardToHand(data, sorted){
   }
   imgStack.insertBefore(elem, before);   //null = at the end
   layoutHand();
+  addedCard = elem;
 
   elem.addEventListener('click', function(){
       if(turn == username){
@@ -679,6 +680,41 @@ socket.on('hiddenReveal',(card)=>{
   showRevealedTrump(card);
 })
 
+//After its stay in the middle the card flies to whoever held it: into my hand if it is mine,
+//otherwise to that player's seat
+function flyRevealedHome(box, holder){
+  var target = null;
+  var incoming = holder == username ? document.querySelector('#imgStack img[data-incoming]') : null;
+  if(incoming){
+    target = incoming.getBoundingClientRect();
+  }
+  else if(holder){
+    for(var s=1;s<=maxPlayers;++s){
+      if(document.getElementById('player'+s).textContent == holder){
+        target = document.getElementById('player'+s+'img').getBoundingClientRect();
+        break;
+      }
+    }
+  }
+  if(target && target.width){
+    box.style.left = Math.round(target.left)+'px';
+    box.style.top = Math.round(target.top)+'px';
+    box.style.width = Math.round(target.width)+'px';
+    box.style.height = Math.round(target.height)+'px';
+    if(!incoming) box.classList.add('out');          //fades out while it lands on the seat
+  }
+  else
+    box.classList.add('out');
+  setTimeout(function(){
+    if(box.parentNode) box.parentNode.removeChild(box);
+    if(incoming && incoming.parentNode){             //it has arrived: now it is a normal card of my hand
+      incoming.removeAttribute('data-incoming');
+      incoming.style.visibility = 'visible';
+      updatePlayable();
+    }
+  }, 800);
+}
+
 function showRevealedTrump(card){
   var felt = document.querySelector('.felt').getBoundingClientRect();
   var from = document.getElementById('hukam').getBoundingClientRect();
@@ -705,8 +741,7 @@ function showRevealedTrump(card){
   box.style.height = h+'px';
 
   setTimeout(function(){ box.firstChild.classList.add('turned'); }, 750);   //turns face up
-  setTimeout(function(){ box.classList.add('out'); }, 750+600+2400);        //a few seconds in the middle
-  setTimeout(function(){ if(box.parentNode) box.parentNode.removeChild(box); }, 750+600+2400+500);
+  setTimeout(function(){ flyRevealedHome(box, card.holder); }, 750+600+2400);   //a few seconds in the middle, then home
 }
 
 //Hide mode: the system kept one of MY dealt cards face down. It counts as part of my hand.
@@ -722,8 +757,12 @@ socket.on('hukamReturn',(card)=>{
   counterSuit[card.suit]++;
   cards[card.suit].push(card);
   addCardToHand(card, true);
+  //The card stays out of sight (and can't be played) until the reveal animation has flown it into my hand
+  addedCard.style.visibility = 'hidden';
+  addedCard.setAttribute('data-incoming', '1');
   updatePlayable();
 })
+var addedCard = null;     //the img element addCardToHand created last
 
 function endGame(){
   socket.emit('clearAll');
