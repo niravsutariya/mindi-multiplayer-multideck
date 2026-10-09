@@ -212,7 +212,7 @@ function buildDeck(decks) {
           cardNumber: cardNumber[n],
           suit: suits[s],
           weight: weight[n],
-          name: cardNumber[n] + suits[s] + ".png",
+          name: cardNumber[n] + suits[s] + ".svg",
         });
       }
     }

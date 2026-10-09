@@ -321,7 +321,7 @@ function updatePlayable(){
 function addCardToHand(data, sorted){
   var imgStack = document.getElementById('imgStack');
   var elem = document.createElement("img");
-  elem.src = '/images/'+data.name;
+  elem.src = '/images/cards/'+data.name;
   elem.setAttribute("height", "200");
   elem.setAttribute("width", "150");
   elem.setAttribute('id',unique);
@@ -397,25 +397,25 @@ function setCards(){
   var dummy = cards['S'];
   dummy.sort((a,b) => (a.weight > b.weight) ? 1 : ((b.weight > a.weight) ? -1 : 0));
   for(i=0;i<dummy.length;++i){
-    document.getElementById(index).src = '/images/'+dummy[i].name;
+    document.getElementById(index).src = '/images/cards/'+dummy[i].name;
     ++index;
   }
   dummy = cards['D'];
   dummy.sort((a,b) => (a.weight > b.weight) ? 1 : ((b.weight > a.weight) ? -1 : 0));
   for(i=0;i<dummy.length;++i){
-    document.getElementById(index).src = '/images/'+dummy[i].name;
+    document.getElementById(index).src = '/images/cards/'+dummy[i].name;
     ++index;
   }
   dummy = cards['C'];
   dummy.sort((a,b) => (a.weight > b.weight) ? 1 : ((b.weight > a.weight) ? -1 : 0));
   for(i=0;i<dummy.length;++i){
-    document.getElementById(index).src = '/images/'+dummy[i].name;
+    document.getElementById(index).src = '/images/cards/'+dummy[i].name;
     ++index;
   }
   dummy = cards['H'];
   dummy.sort((a,b) => (a.weight > b.weight) ? 1 : ((b.weight > a.weight) ? -1 : 0));
   for(i=0;i<dummy.length;++i){
-    document.getElementById(index).src = '/images/'+dummy[i].name;
+    document.getElementById(index).src = '/images/cards/'+dummy[i].name;
     ++index;
   }
 }
@@ -654,7 +654,7 @@ function clearEverything(){
   renderHandCounts();
   ['S','H','C','D'].forEach(function(suit){
     document.getElementById(suit+'10').style.opacity = 0.5;
-    document.getElementById(suit+'10').style.border = "1px solid black";
+    document.getElementById(suit+'10').style.border = "2px solid transparent";
     mindiCollected[suit] = 0;
     var caption = document.getElementById('mcount'+suit);
     if(caption) caption.innerHTML = '0/'+decks;
@@ -719,20 +719,20 @@ socket.on('hukamShow',(data)=>{
   setHukamFrom('');         //the trump is known now, no card is hidden any more
   var s;
   if(hukam=='H')
-    s = 'hearts.png'
+    s = 'suit-H.svg'
   if(hukam=='S')
-    s = 'spades.png'
+    s = 'suit-S.svg'
   if(hukam=='C')
-    s = 'club.png'
+    s = 'suit-C.svg'
   if(hukam=='D')
-    s = 'diamond.png'
-  document.getElementById('hukam').src = '/images/'+s;
+    s = 'suit-D.svg'
+  document.getElementById('hukam').src = '/images/cards/'+s;
   setHukamBox(true);   //trump is final now
 })
 
 //Hide mode: the system hid a card face down, nobody knows its suit until it is revealed
 socket.on('hukamHidden',(holder)=>{
-  document.getElementById('hukam').src = '/images/red_back.png';
+  document.getElementById('hukam').src = '/images/cards/back.svg';
   setHukamBox(true);
   setHukamFrom(holder ? holder+"'s card" : '');
   var bar = document.getElementById('snackbar');
@@ -800,8 +800,8 @@ function showRevealedTrump(card){
 
   var box = document.createElement('div');
   box.className = 'reveal-card';
-  box.innerHTML = '<div class="flip"><img class="back" src="/images/red_back.png" alt="">'+
-                  '<img class="front" src="/images/'+card.name+'" alt="Hidden trump card"></div>';
+  box.innerHTML = '<div class="flip"><img class="back" src="/images/cards/back.svg" alt="">'+
+                  '<img class="front" src="/images/cards/'+card.name+'" alt="Hidden trump card"></div>';
   box.style.left = from.left+'px';
   box.style.top = from.top+'px';
   box.style.width = startW+'px';
@@ -905,8 +905,8 @@ socket.on('firstTurn',(card1,card2,index)=>{
   swal.fire({
     title: s,
     html:"<div style='display:flex;justify-content:center;gap:16px'>"+
-         "<div><img src='/images/"+card1.name+"' style='width:100px;max-width:38vw;border-radius:8px'><br><b>Team A</b></div>"+
-         "<div><img src='/images/"+card2.name+"' style='width:100px;max-width:38vw;border-radius:8px'><br><b>Team B</b></div></div>",
+         "<div><img src='/images/cards/"+card1.name+"' style='width:100px;max-width:38vw'><br><b>Team A</b></div>"+
+         "<div><img src='/images/cards/"+card2.name+"' style='width:100px;max-width:38vw'><br><b>Team B</b></div></div>",
   });
   if(admin=='true')
     socket.emit('turn',turn,true)

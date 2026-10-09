@@ -15,6 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/css/mindi.css">
   <link rel="stylesheet" href="/css/result.css">
+  <link rel="stylesheet" href="/css/cards.css">
   <script src="/js/theme.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@9"></script>
 </head>
@@ -85,7 +86,7 @@
         <div class="mindi-row">
           <% ['S', 'H', 'C', 'D'].forEach(function (s) { %>
           <div>
-            <img id="<%= s %>10" src="/images/10<%= s %>.png" alt="10 of <%= s %>" style="opacity:0.5">
+            <img id="<%= s %>10" src="/images/cards/10<%= s %>.svg" alt="10 of <%= s %>" style="opacity:0.5">
             <% if (decks > 1) { %><div class="mcount" id="mcount<%= s %>">0/<%= decks %></div><% } %>
           </div>
           <% }) %>
