@@ -82,6 +82,8 @@ function liveState(room) {
       timer: null,
       started: false,
       hidden: null,
+      current: null, //{ name } the player who plays first in the running game
+      prev: null, //{ name, winner } how the last finished game of this room ended
       trick: [],
       trickStart: 0,
       locked: false,
@@ -264,6 +266,33 @@ function beginCountdown(room) {
   }, 1000);
 }
 
+//Winning team of a game: more mindis wins, equal mindis are decided by hands (0 = Team A, 1 = Team B, -1 = tie)
+function winnerOf(score) {
+  if (score.A.m !== score.B.m) return score.A.m > score.B.m ? 0 : 1;
+  if (score.A.h !== score.B.h) return score.A.h > score.B.h ? 0 : 1;
+  return -1;
+}
+
+//Looks at the top n cards of the shuffled pile (one per seat, in seat order, nothing is removed).
+//The highest card wins (Ace high). If the highest value is shared, the pile is shuffled again.
+function drawFirstSeat(deck, n) {
+  var best = 0;
+  for (var tries = 0; tries < 1000; ++tries) {
+    var bestWeight = -1;
+    var tied = false;
+    for (var i = 0; i < n; ++i) {
+      if (deck[i].weight > bestWeight) {
+        bestWeight = deck[i].weight;
+        best = i;
+        tied = false;
+      } else if (deck[i].weight === bestWeight) tied = true;
+    }
+    if (!tied) return best;
+    shuffle(deck);
+  }
+  return best;
+}
+
 //Deals a new game. Only works when the room is full.
 function startGame(room) {
   var settings = rooms[room];
@@ -285,12 +314,39 @@ function startGame(room) {
 
   var deck = buildDeck(settings.decks);
   for (var k = 0; k < 5; ++k) shuffle(deck);
-  while (deck[0].weight == deck[1].weight) shuffle(deck);
 
-  var index = Math.floor(Math.random() * sockets.length);
-  io.in(room).emit("firstTurn", deck[0], deck[1], index);
-  //Same rule as the client: the higher card starts with seat 0 (Team A), otherwise seat 1 (Team B)
-  var firstSeat = deck[0].weight > deck[1].weight ? 0 : 1;
+  //Who plays (and is dealt) first. Seats are in joining order, seat s is in Team A when s is even.
+  var names = playerName.filter((p) => p.roomCode === room).map((p) => p.player);
+  var n = sockets.length;
+  var firstSeat, reason;
+  var drawn = null;
+  //The result of the last game of this room (a game that was cut short counts as "no change")
+  var prev = l.prev || (l.current ? { name: l.current.name, winner: -1 } : null);
+  l.prev = null;
+  var prevSeat = prev ? names.indexOf(prev.name) : -1;
+  if (prevSeat === -1) {
+    //First game of the room: every player gets one card from the top of the shuffled pile,
+    //the highest card starts
+    firstSeat = drawFirstSeat(deck, n);
+    reason = "draw";
+    drawn = [];
+    for (var i = 0; i < n; ++i) drawn.push({ player: names[i], name: deck[i].name });
+  } else if (prev.winner === -1 || prev.winner === prevSeat % 2) {
+    firstSeat = prevSeat; //the same player's team won (or it was a tie): same player starts again
+    reason = prev.winner === -1 ? "keep-tie" : "keep";
+  } else {
+    firstSeat = (prevSeat + 1) % n; //their team lost: the next player gets the chance
+    reason = "next";
+  }
+  l.current = { name: names[firstSeat] };
+  io.in(room).emit("firstTurn", {
+    first: firstSeat,
+    name: names[firstSeat],
+    team: firstSeat % 2,
+    reason: reason,
+    previous: prev ? prev.name : "",
+    draw: drawn,
+  });
 
   //Cards that can't be dealt equally are dropped (lowest cards first, never a mindi)
   var perPlayer = Math.floor(deck.length / sockets.length);
@@ -303,24 +359,23 @@ function startGame(room) {
 
   //Hide mode: the system secretly keeps one random card of the player who plays first face down.
   //Nobody sees which one; that player just has one card less until it is revealed.
-  //Cards are dealt round robin, so seat s owns the cards at s, s + n, s + 2n ...
-  var dealt = perPlayer * sockets.length;
+  //Dealing starts with the first player and goes round the table, so the first player
+  //owns the cards at 0, n, 2n ... and the player k seats after them the cards at k, k + n ...
+  var dealt = perPlayer * n;
   var hiddenAt =
-    modeOf(settings) === "hide"
-      ? firstSeat + sockets.length * Math.floor(Math.random() * perPlayer)
-      : -1;
+    modeOf(settings) === "hide" ? n * Math.floor(Math.random() * perPlayer) : -1;
   if (hiddenAt !== -1) {
     l.hidden = {
       suit: deck[hiddenAt].suit,
       card: deck[hiddenAt],
-      socketId: sockets[hiddenAt % sockets.length],
+      socketId: sockets[firstSeat],
       revealed: false,
     };
     io.to(l.hidden.socketId).emit("hiddenHeld");
   }
   for (var c = 0; c < dealt; ++c) {
     if (c === hiddenAt) continue;
-    io.to(sockets[c % sockets.length]).emit("sendData", deck[c], perPlayer);
+    io.to(sockets[(firstSeat + c) % n]).emit("sendData", deck[c], perPlayer);
   }
   if (hiddenAt !== -1) {
     //everybody is told whose hand the face-down card was taken from (never which card it is)
@@ -459,6 +514,12 @@ io.on("connection", (socket) => {
 
   socket.on("clearAll", () => {
     var l = liveState(socket.roomCode);
+    //The game is over: remember who played first and which team won, for the next game
+    if (l.current) {
+      var played = l.score.A.h + l.score.B.h > 0;
+      l.prev = { name: l.current.name, winner: played ? winnerOf(l.score) : -1 };
+      l.current = null;
+    }
     l.trick = [];
     l.locked = false;
     io.in(socket.roomCode).emit("clearEverything");

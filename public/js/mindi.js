@@ -892,21 +892,50 @@ socket.on('mindiAccepted',data=>{
   }
 })
 
-socket.on('firstTurn',(card1,card2,index)=>{
-  var s;
-  if(card1.weight>card2.weight){
-    s = "Team A will start the game"
-    turn = playerNames[0];
+function escapeHtml(text){
+  return String(text).replace(/[&<>"']/g,function(ch){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch];
+  });
+}
+
+//Who plays first. First game of a room: every player gets one card from the top of the shuffled pile
+//and the highest card starts. Later games: the same player starts again if their team won the last
+//game, otherwise the next player. d = {first, name, team, reason, previous, draw}
+socket.on('firstTurn',(d)=>{
+  turn = d.name;
+  var who = escapeHtml(d.name);
+  var team = 'Team '+(d.team==0?'A':'B');
+  var html, title = who+' will start the game';
+
+  if(d.draw){
+    //smaller cards when many players are drawing
+    var w = d.draw.length > 8 ? 56 : (d.draw.length > 4 ? 70 : 90);
+    html = "<p style='margin:0 0 10px'>Each player drew a card from the top of the shuffled pile. The highest card starts.</p>"+
+           "<div style='display:flex;flex-wrap:wrap;justify-content:center;gap:10px'>";
+    d.draw.forEach(function(p,i){
+      var win = (i == d.first);
+      html += "<div style='width:"+(w+8)+"px;font-size:12px'>"+
+              "<img src='/images/cards/"+p.name+"' style='width:"+w+"px;border-radius:6.67%/5%;"+
+              (win ? "box-shadow:0 0 0 3px #f6d365,0 0 14px #f6d365;" : "opacity:.85;")+"'>"+
+              "<br><b"+(win ? " style='color:#d9a520'" : "")+">"+escapeHtml(p.player)+"</b>"+
+              "<br>"+(i%2==0?'Team A':'Team B')+"</div>";
+    });
+    html += "</div>";
   }
   else{
-    turn = playerNames[1];
-    s = "TeamB will start the game"
+    var before = escapeHtml(d.previous);
+    if(d.reason == 'next')
+      html = before+"'s team lost the last game, so the next player starts: <b>"+who+"</b> ("+team+").";
+    else if(d.reason == 'keep-tie')
+      html = "The last game was a tie, so <b>"+who+"</b> ("+team+") starts again.";
+    else
+      html = before+"'s team won the last game, so <b>"+who+"</b> ("+team+") starts again.";
+    html = "<p style='margin:0'>"+html+"</p>";
   }
+
   swal.fire({
-    title: s,
-    html:"<div style='display:flex;justify-content:center;gap:16px'>"+
-         "<div><img src='/images/cards/"+card1.name+"' style='width:100px;max-width:38vw'><br><b>Team A</b></div>"+
-         "<div><img src='/images/cards/"+card2.name+"' style='width:100px;max-width:38vw'><br><b>Team B</b></div></div>",
+    title: title,
+    html: html,
   });
   if(admin=='true')
     socket.emit('turn',turn,true)
