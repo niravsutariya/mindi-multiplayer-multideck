@@ -573,6 +573,26 @@ button.chip {
   background: #fff;
 }
 
+/* Hide mode: whose card is face down in the Hukam box */
+#hukamFrom {
+  max-width: 92px;
+  overflow: hidden;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #3a2d00;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+#hukamFrom:empty {
+  display: none;
+}
+
 /* players sitting around the table */
 .seat {
   position: absolute;

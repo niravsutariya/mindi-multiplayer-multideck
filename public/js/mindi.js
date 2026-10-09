@@ -660,6 +660,7 @@ function clearEverything(){
     if(caption) caption.innerHTML = '0/'+decks;
   });
   document.getElementById('hukam').src = '/images/NA.png';
+  setHukamFrom('');
   setHukamBox(false);
 
 
@@ -715,6 +716,7 @@ function setHukamBox(show){
 
 socket.on('hukamShow',(data)=>{
   hukam = data;
+  setHukamFrom('');         //the trump is known now, no card is hidden any more
   var s;
   if(hukam=='H')
     s = 'hearts.png'
@@ -729,12 +731,22 @@ socket.on('hukamShow',(data)=>{
 })
 
 //Hide mode: the system hid a card face down, nobody knows its suit until it is revealed
-socket.on('hukamHidden',()=>{
+socket.on('hukamHidden',(holder)=>{
   document.getElementById('hukam').src = '/images/red_back.png';
   setHukamBox(true);
-  document.getElementById('snackbar').innerHTML = 'A card is hidden as the trump. It shows when a player can\'t follow suit.';
+  setHukamFrom(holder ? holder+"'s card" : '');
+  var bar = document.getElementById('snackbar');
+  bar.textContent = (holder ? holder+"'s hand has a hidden card" : 'A card is hidden')+' as the trump. It shows when a player can\'t follow suit.';
   showToast();
 })
+
+//Small label under the Hukam box: which player's card is hidden (empty when nothing is hidden)
+function setHukamFrom(text){
+  var label = document.getElementById('hukamFrom');
+  if(!label) return;
+  label.textContent = text;
+  label.title = text;
+}
 
 //Hide mode: the hidden card is revealed. It flies from the Hukam box to the middle of the table,
 //turns face up, stays a few seconds and then disappears.

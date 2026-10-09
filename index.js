@@ -322,7 +322,11 @@ function startGame(room) {
     if (c === hiddenAt) continue;
     io.to(sockets[c % sockets.length]).emit("sendData", deck[c], perPlayer);
   }
-  if (hiddenAt !== -1) io.in(room).emit("hukamHidden");
+  if (hiddenAt !== -1) {
+    //everybody is told whose hand the face-down card was taken from (never which card it is)
+    var from = playerName.find((p) => p.socketId === l.hidden.socketId);
+    io.in(room).emit("hukamHidden", from ? from.player : "");
+  }
   return true;
 }
 
