@@ -97,6 +97,13 @@ function modeOf(room) {
   return room && room.mode === "hide" ? "hide" : "katte";
 }
 
+//The players of one room in seat order. Only this list is sent to the clients (never other rooms' players).
+function playersOf(room) {
+  return playerName.filter(function (p) {
+    return p.roomCode == room;
+  });
+}
+
 function socketsIn(room) {
   return playerName
     .filter(function (p) {
@@ -420,7 +427,7 @@ io.on("connection", (socket) => {
     });
     room.lastUsed = Date.now();
     saveRooms();
-    io.in(msg.roomCode).emit("player", playerName);
+    io.in(msg.roomCode).emit("player", playersOf(msg.roomCode));
     if (socketsIn(msg.roomCode).length === room.maxPlayers)
       beginCountdown(msg.roomCode);
   });
@@ -550,7 +557,7 @@ io.on("connection", (socket) => {
     liveState(room).hidden = null;
     liveState(room).trick = [];
     liveState(room).locked = false;
-    io.in(room).emit("player", playerName);
+    io.in(room).emit("player", playersOf(room));
     io.in(room).emit("clearEverything");
   });
 });

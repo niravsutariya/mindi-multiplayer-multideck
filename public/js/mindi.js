@@ -138,7 +138,7 @@ socket.on('player',playerList =>{
       var team = playerNames.length%2;
       playerNames.push(playerList[i].player)
       if(playerList[i].player == username)
-        myrank = i;
+        myrank = playerNames.length-1;       //my seat in THIS room (the list also holds the players of other rooms)
       node.appendChild(document.createTextNode(playerList[i].player));
       node.className = team==0 ? 'teamA' : 'teamB';
       node.setAttribute("id",playerList[i].player);
@@ -298,6 +298,15 @@ socket.on('sendData',(data,e)=>{
 function updatePlayable(){
   var imgs = document.getElementById('imgStack').getElementsByTagName('img');
   var myTurn = (turn == username);
+  //Hide mode: my hidden card came back but is still "flying" into my hand. It is my turn, so it must
+  //be playable now (it may be the card I have to follow suit with): let it land at once.
+  if(myTurn){
+    var arriving = document.querySelector('#imgStack img[data-incoming]');
+    if(arriving){
+      arriving.removeAttribute('data-incoming');
+      arriving.style.visibility = 'visible';
+    }
+  }
   var ledSuit = null;
   var led = document.getElementById('play0');
   if(myTurn && count>0 && led){
