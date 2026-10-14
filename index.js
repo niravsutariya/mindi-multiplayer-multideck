@@ -94,6 +94,8 @@ function liveState(room) {
       table: [],
       turn: "",
       pendingWinner: "",
+      trickSeq: 0,
+      trickTimer: null,
       hukam: "",
       mindiCollected: { S: 0, D: 0, C: 0, H: 0 },
       adminName: null,
@@ -214,6 +216,11 @@ function resetLiveBoard(room) {
   l.table = [];
   l.turn = "";
   l.pendingWinner = "";
+  l.trickSeq = 0;
+  if (l.trickTimer) {
+    clearTimeout(l.trickTimer);
+    l.trickTimer = null;
+  }
   l.hukam = "";
   l.perPlayer = 0;
   l.mindiCollected = { S: 0, D: 0, C: 0, H: 0 };
@@ -305,6 +312,26 @@ function expectedSeat(l, seats) {
   return -1;
 }
 
+//One trick is finished: put the winner in to lead, then empty the table.
+//seq stops a late "clear" from a slow browser wiping the next trick.
+function finishTrick(room, seq) {
+  var l = liveState(room);
+  if (!l.locked || !l.started) return;
+  if (seq !== l.trickSeq) return;
+  if (l.trickTimer) {
+    clearTimeout(l.trickTimer);
+    l.trickTimer = null;
+  }
+  l.locked = false;
+  l.table = [];
+  if (l.pendingWinner) {
+    l.turn = l.pendingWinner;
+    l.pendingWinner = "";
+    io.in(room).emit("msg", l.turn, true);
+  }
+  io.in(room).emit("clearBoard");
+}
+
 function gameSnapshot(room, name) {
   var l = liveState(room);
   var seated = seatedOf(room);
@@ -334,6 +361,7 @@ function gameSnapshot(room, name) {
     mindiCollected: l.mindiCollected || { S: 0, D: 0, C: 0, H: 0 },
     admin: l.adminName === name,
     locked: !!l.locked,
+    trickSeq: l.trickSeq || 0,
     handLeft: handLeft,
     started: !!l.started,
   };
@@ -559,6 +587,11 @@ function startGame(room) {
   l.table = [];
   l.turn = "";
   l.pendingWinner = "";
+  l.trickSeq = 0;
+  if (l.trickTimer) {
+    clearTimeout(l.trickTimer);
+    l.trickTimer = null;
+  }
   l.hukam = "";
   l.mindiCollected = { S: 0, D: 0, C: 0, H: 0 };
   l.score = newScore(); //every new game starts from zero
@@ -753,34 +786,36 @@ io.on("connection", (socket) => {
     if (!l.trick.length) l.trickStart = seat;
     l.trick.push(pname);
     l.table.push({ username: pname, src: "/images/cards/" + cardFile(data) });
-    io.in(room).emit("cardMsg", {
-      username: pname,
-      data: data,
-      maxCount: seats.length,
-    });
-    //Hand is complete: no more cards until the table is cleared. Winner leads the next one.
-    if (l.trick.length >= seats.length) {
+    var complete = l.trick.length >= seats.length;
+    if (complete) {
+      l.trickSeq = (l.trickSeq || 0) + 1;
       l.pendingWinner = trickWinner(l.table, l.hukam);
       l.trick = [];
       l.locked = true;
       l.turn = "";
+    }
+    io.in(room).emit("cardMsg", {
+      username: pname,
+      data: data,
+      maxCount: seats.length,
+      trickSeq: complete ? l.trickSeq : 0,
+    });
+    //Hand is complete: no more cards until the table is cleared. Winner leads the next one.
+    if (complete) {
+      if (l.trickTimer) clearTimeout(l.trickTimer);
+      var seq = l.trickSeq;
+      l.trickTimer = setTimeout(function () {
+        finishTrick(room, seq);
+      }, 2000);
     } else {
       l.turn = seats[(l.trickStart + l.trick.length) % seats.length].player;
       io.in(room).emit("msg", l.turn, false);
     }
   });
 
-  socket.on("clear", () => {
-    //Every player sends this; only the first one after a full hand matters
-    var l = liveState(socket.roomCode);
-    l.locked = false;
-    l.table = [];
-    if (l.pendingWinner) {
-      l.turn = l.pendingWinner;
-      l.pendingWinner = "";
-      io.in(socket.roomCode).emit("msg", l.turn, true);
-    }
-    io.in(socket.roomCode).emit("clearBoard");
+  socket.on("clear", (seq) => {
+    if (!socket.roomCode) return;
+    finishTrick(socket.roomCode, seq);
   });
 
   socket.on("showUI", () => {
@@ -849,6 +884,11 @@ io.on("connection", (socket) => {
     l.table = [];
     l.turn = "";
     l.pendingWinner = "";
+    l.trickSeq = 0;
+    if (l.trickTimer) {
+      clearTimeout(l.trickTimer);
+      l.trickTimer = null;
+    }
     l.hukam = "";
     l.hidden = null;
     l.perPlayer = 0;

@@ -32,7 +32,7 @@ function teamNames(team){
 }
 
 //Glabal Variables
-var turn,username,myrank,count = 0,totalCards=0,cardsCount = 0,unique = 0,expectedCards,hukam='',currentMax={},mindisuit=[];
+var turn,username,myrank,count = 0,totalCards=0,cardsCount = 0,unique = 0,expectedCards,hukam='',currentMax={},mindisuit=[],lastTrickSeq=0;
 var player1,player2,mindi=false;
 var playerNames = [];
 var counterSuit = [];
@@ -396,7 +396,11 @@ function addCardToHand(data, sorted){
         let suit = elem.src.split("/").pop().split(".")[0];
         var suitIndex = suit.length - 1
         if(count>0){
-          let check = document.getElementById('play0').src;
+          var ledEl = document.getElementById('play0');
+          if(!ledEl){
+            count = 0;
+          } else {
+          let check = ledEl.src;
           check = check.split("/").pop().split(".")[0];
 
           var checkIndex = check.length - 1
@@ -413,6 +417,7 @@ function addCardToHand(data, sorted){
                   socket.emit('hukam',suit[suitIndex]);  //Katte: this cut sets the trump
               }
             }
+          }
           }
         }
         counterSuit[suit[suitIndex]]--;
@@ -481,13 +486,17 @@ socket.on('msg',(data,toast)=>{
   turn = data;
   if(!turn) return;
   if(toast){
-    document.getElementById('snackbar').innerHTML = turn +'\'s Turn';
+    var bar = document.getElementById('snackbar');
+    if(bar) bar.innerHTML = turn +'\'s Turn';
     showToast();
   }
   var name = document.getElementById(turn);
   for(i=0;i<playerNames.length;++i){
-    document.getElementById(playerNames[i]).classList.remove('turn');
-    document.getElementById('player'+(i+1)+'detail').classList.toggle('turn', document.getElementById('player'+(i+1)).textContent == turn);
+    var el = document.getElementById(playerNames[i]);
+    if(el) el.classList.remove('turn');
+    var det = document.getElementById('player'+(i+1)+'detail');
+    var pn = document.getElementById('player'+(i+1));
+    if(det && pn) det.classList.toggle('turn', pn.textContent == turn);
   }
   if(name) name.classList.add('turn');
   updatePlayable();
@@ -540,14 +549,12 @@ function flyPlayedCard(target, who){
   }
   if(who == username && lastPlay) lastPlay.ghost = null;
   target.style.animation = 'none';
-  target.style.visibility = 'hidden';            //the real card shows when the flying one arrives
   fly.getBoundingClientRect();                   //start position is painted before it moves
   fly.style.left = to.left+'px';
   fly.style.top = to.top+'px';
   fly.style.width = to.width+'px';
   fly.style.height = to.height+'px';
   setTimeout(function(){
-    target.style.visibility = 'visible';
     if(fly.parentNode) fly.parentNode.removeChild(fly);
   }, 450);
 }
@@ -556,11 +563,11 @@ function flyPlayedCard(target, who){
 socket.on('cardMsg',data=>{
   var elem = document.createElement("img");
   elem.src = data.data;
+  elem.setAttribute('id','play'+count);
   playCorner.appendChild(elem);
   layoutPlayed();
-  flyPlayedCard(elem, data.username);
-  elem.setAttribute('id','play'+count);
   ++count;
+  flyPlayedCard(elem, data.username);
   if(data.username in handLeft){
     handLeft[data.username] = Math.max(0, handLeft[data.username]-1);
     renderHandCounts();
@@ -608,14 +615,30 @@ socket.on('cardMsg',data=>{
     }
   }
   if(count == data.maxCount){
+    var seq = data.trickSeq || lastTrickSeq;
+    lastTrickSeq = seq;
+    var maxCopy = { player: currentMax.player };
+    var mindiCopy = mindisuit.slice();
+    var hadMindi = mindi;
+    --totalCards;
+    var remaining = totalCards;
     count = 0;
     turn = "";
     for(i=0;i<playerNames.length;++i){
-      document.getElementById(playerNames[i]).classList.remove('turn');
-      document.getElementById('player'+(i+1)+'detail').classList.remove('turn');
+      var nameEl = document.getElementById(playerNames[i]);
+      if(nameEl) nameEl.classList.remove('turn');
+      var det = document.getElementById('player'+(i+1)+'detail');
+      if(det) det.classList.remove('turn');
     }
-
-    setTimeout(doit,2000);
+    mindi=false;
+    mindisuit = [];
+    currentMax = {};
+    setTimeout(function(){
+      finishLocalTrick(seq, remaining, maxCopy, hadMindi, mindiCopy);
+    }, 2000);
+  } else if(playerNames.length){
+    var playedIdx = playerNames.indexOf(data.username);
+    if(playedIdx>=0) turn = playerNames[(playedIdx+1)%playerNames.length];
   }
   updatePlayable();
   checkAutoReveal();
@@ -638,43 +661,27 @@ function getWeight(suit){
 
 //Clears the table
 socket.on('clearBoard',()=>{
+  count = 0;
   while (playCorner.hasChildNodes())
     playCorner.removeChild(playCorner.firstChild);
   updatePlayable();
 })
 
-//Asking user for next turn
-function doit(){
-  --totalCards;
-  count = 0;
-  //Hide mode: if the trump was never revealed, the face-down card comes back for the last hand
-  if(mode=='hide' && heldBack && totalCards==1)
+//One trick is over: score it, then ask the server to empty the table.
+//seq is captured when the last card lands, so a late timer cannot wipe the next trick.
+function finishLocalTrick(seq, remaining, maxCopy, hadMindi, mindiCopy){
+  if(mode=='hide' && heldBack && remaining==1)
     socket.emit('revealTrump');
-  if(isAdmin){
-    //The winner's team gets the hand and every mindi (10) that was on the table
-    if(mindi)
-      socket.emit('mindiHighlight',mindisuit);
-    socket.emit('handResult',{team: playerNames.indexOf(currentMax.player)%2, mindis: mindi ? mindisuit.length : 0});
+  if(isAdmin && maxCopy && maxCopy.player){
+    if(hadMindi)
+      socket.emit('mindiHighlight', mindiCopy);
+    socket.emit('handResult',{team: playerNames.indexOf(maxCopy.player)%2, mindis: hadMindi ? mindiCopy.length : 0});
   }
-  
-  
-  
-  if(totalCards == 0){
+  if(remaining == 0){
     socket.emit('clearAll');
     return;
   }
-  socket.emit('clear');
-  
-  mindi=false;
-  mindisuit = [];
-  if(isAdmin)
-    checkTurn();
-  currentMax = {};
-}
-
-function checkTurn(){
-  turn = currentMax.player;
-  socket.emit('turn',turn,true)
+  socket.emit('clear', seq);
 }
 
 //Clear all boards - initialising to base values
@@ -692,6 +699,7 @@ function clearEverything(){
   counterSuit['H'] = 0;
 
   count = 0;
+  lastTrickSeq = 0;
   totalCards = 0;
   handDealt = false;
   lastPlay = null;
@@ -1063,6 +1071,7 @@ function wipeBoardKeepScore(){
   counterSuit['H'] = 0;
   cards = {S:[], D:[], C:[], H:[]};
   count = 0;
+  lastTrickSeq = 0;
   totalCards = 0;
   handDealt = false;
   lastPlay = null;
@@ -1176,6 +1185,7 @@ socket.on('resume', function(snap){
     playCorner.appendChild(elem);
   });
   count = (snap.table || []).length;
+  lastTrickSeq = snap.trickSeq || 0;
   layoutPlayed();
   mindiCollected = {S:0,D:0,C:0,H:0};
   ['S','H','C','D'].forEach(function(suit){
