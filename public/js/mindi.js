@@ -124,6 +124,7 @@ socket.on('cardRejected',()=>{
   counterSuit[lastPlay.suit]++;
   lastPlay = null;
   updatePlayable();
+  //whose turn it is comes back from the server as a `msg` (the client must not guess)
 })
 
 //localStorage can be blocked (private mode), so never let it break the game
@@ -179,6 +180,7 @@ socket.on('player',playerList =>{
       lists[team].appendChild(node);
     }
   }
+  layoutSeats();
   markAwaySeats(roomPlayers);
 })
 
@@ -432,8 +434,7 @@ function addCardToHand(data, sorted){
           setTimeout(function(){ if(ghost.parentNode) ghost.parentNode.removeChild(ghost); }, 4000);   //never leave it behind
         }
         turn = playerNames[(myrank+1)%(playerNames.length)];
-        updatePlayable();                    //it is not my turn any more
-        socket.emit('turn',turn,false);
+        updatePlayable();                    //it is not my turn any more; the server confirms whose turn follows
         socket.emit('card',elem.src,username);
       }
   });
@@ -478,6 +479,7 @@ socket.on('msg',(data,toast)=>{
     }
   }
   turn = data;
+  if(!turn) return;
   if(toast){
     document.getElementById('snackbar').innerHTML = turn +'\'s Turn';
     showToast();
@@ -487,7 +489,7 @@ socket.on('msg',(data,toast)=>{
     document.getElementById(playerNames[i]).classList.remove('turn');
     document.getElementById('player'+(i+1)+'detail').classList.toggle('turn', document.getElementById('player'+(i+1)).textContent == turn);
   }
-  name.classList.add('turn');
+  if(name) name.classList.add('turn');
   updatePlayable();
   if(turn == username) ringBell();      //it is my turn to play
 })
@@ -706,7 +708,7 @@ function clearEverything(){
     'C':[],
     'H':[]
   }
-  setSeatsVisibility('hidden');
+  layoutSeats();
   handLeft = {};
   renderHandCounts();
   ['S','H','C','D'].forEach(function(suit){
@@ -933,16 +935,7 @@ socket.on('getUI',()=>{
     document.getElementById('start').style.visibility = 'hidden';
     document.getElementById('end').style.visibility = 'visible';
   }
-  for(i=0;i<playerNames.length;++i){
-    if(playerNames[i]==username)
-      break;
-  }
-  for(j=1;j<=playerNames.length;++j){
-    document.getElementById('player'+j).textContent = playerNames[i];
-    document.getElementById('player'+j+'detail').style.visibility = 'visible';
-    document.getElementById('player'+j+'detail').className = 'seat ' + (i%2==0 ? 'teamA' : 'teamB');
-    i= (++i)%playerNames.length;
-  }
+  layoutSeats();
   handLeft = {};          //card counts show once the cards are dealt
   renderHandCounts();
 })
@@ -1036,15 +1029,27 @@ function markAwaySeats(list){
 }
 
 function layoutSeats(){
+  if (!playerNames.length) {
+    setSeatsVisibility('hidden');
+    return;
+  }
   var i;
   for (i = 0; i < playerNames.length; ++i) {
     if (playerNames[i] == username) break;
   }
+  if (i >= playerNames.length) i = 0;
   for (var j = 1; j <= playerNames.length; ++j) {
+    var seat = document.getElementById('player'+j+'detail');
     document.getElementById('player'+j).textContent = playerNames[i];
-    document.getElementById('player'+j+'detail').style.visibility = 'visible';
-    document.getElementById('player'+j+'detail').className = 'seat ' + (i%2==0 ? 'teamA' : 'teamB');
+    seat.style.visibility = 'visible';
+    seat.className = 'seat ' + (i%2==0 ? 'teamA' : 'teamB');
+    if (turn && playerNames[i] == turn) seat.classList.add('turn');
     i = (++i) % playerNames.length;
+  }
+  for (var s = playerNames.length + 1; s <= maxPlayers; ++s) {
+    document.getElementById('player'+s+'detail').style.visibility = 'hidden';
+    document.getElementById('player'+s+'detail').classList.remove('turn', 'away');
+    document.getElementById('player'+s).textContent = 'Player '+s;
   }
 }
 

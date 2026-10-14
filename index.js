@@ -93,6 +93,7 @@ function liveState(room) {
       perPlayer: 0,
       table: [],
       turn: "",
+      pendingWinner: "",
       hukam: "",
       mindiCollected: { S: 0, D: 0, C: 0, H: 0 },
       adminName: null,
@@ -212,6 +213,7 @@ function resetLiveBoard(room) {
   l.hands = {};
   l.table = [];
   l.turn = "";
+  l.pendingWinner = "";
   l.hukam = "";
   l.perPlayer = 0;
   l.mindiCollected = { S: 0, D: 0, C: 0, H: 0 };
@@ -261,6 +263,46 @@ function takeFromHand(l, name, src) {
   if (i === -1) return false;
   hand.splice(i, 1);
   return true;
+}
+
+function parsePlayed(src) {
+  var body = cardFile(src).replace(/\.svg$/i, "");
+  var suit = body.slice(-1);
+  var rank = body.slice(0, -1);
+  var w = rank === "A" ? 14 : rank === "K" ? 13 : rank === "Q" ? 12 : rank === "J" ? 11 : parseInt(rank, 10);
+  return { suit: suit, weight: w };
+}
+
+//Who won the cards on the table: highest trump if anyone cut, otherwise highest of the led suit.
+//An equal card played later wins (several decks).
+function trickWinner(table, hukam) {
+  if (!table || !table.length) return "";
+  var lead = parsePlayed(table[0].src);
+  var best = 0;
+  var bestHukam = !!(hukam && lead.suit === hukam);
+  var bestW = lead.weight;
+  for (var i = 1; i < table.length; i++) {
+    var c = parsePlayed(table[i].src);
+    var isH = !!(hukam && c.suit === hukam);
+    if (isH && !bestHukam) {
+      best = i;
+      bestHukam = true;
+      bestW = c.weight;
+    } else if (isH === bestHukam && c.suit === (bestHukam ? hukam : lead.suit) && c.weight >= bestW) {
+      best = i;
+      bestW = c.weight;
+    }
+  }
+  return table[best].username;
+}
+
+function expectedSeat(l, seats) {
+  if (l.trick.length) return (l.trickStart + l.trick.length) % seats.length;
+  if (l.turn) {
+    var i = seats.findIndex(function (p) { return p.player === l.turn; });
+    if (i !== -1) return i;
+  }
+  return -1;
 }
 
 function gameSnapshot(room, name) {
@@ -516,6 +558,7 @@ function startGame(room) {
   l.hands = {};
   l.table = [];
   l.turn = "";
+  l.pendingWinner = "";
   l.hukam = "";
   l.mindiCollected = { S: 0, D: 0, C: 0, H: 0 };
   l.score = newScore(); //every new game starts from zero
@@ -672,8 +715,10 @@ io.on("connection", (socket) => {
 
   socket.on("turn", (data, toast) => {
     if (!socket.roomCode) return;
-    liveState(socket.roomCode).turn = data;
-    io.in(socket.roomCode).emit("msg", data, toast);
+    var l = liveState(socket.roomCode);
+    //Clients may only announce the player the server already chose (toast / highlight).
+    //They cannot move the turn: that happens when a card is accepted, or when a hand is cleared.
+    if (data && data === l.turn) io.in(socket.roomCode).emit("msg", data, toast);
   });
 
   //One card per player per hand, in seat order. Anything else is sent back.
@@ -687,19 +732,21 @@ io.on("connection", (socket) => {
 
     if (awayOf(room).length) {
       socket.emit("cardRejected");
+      if (l.turn) io.in(room).emit("msg", l.turn, false);
       return;
     }
 
-    var expected = l.trick.length ? (l.trickStart + l.trick.length) % seats.length : seat;
-    if (l.locked || l.trick.indexOf(pname) !== -1 || seat !== expected) {
+    var expected = expectedSeat(l, seats);
+    if (l.locked || l.trick.indexOf(pname) !== -1 || expected === -1 || seat !== expected) {
       socket.emit("cardRejected");
-      //put everyone's "whose turn" back to the right player
-      if (!l.locked && l.trick.length) io.in(room).emit("msg", seats[expected].player, false);
+      if (l.turn) io.in(room).emit("msg", l.turn, false);
+      else if (expected !== -1) io.in(room).emit("msg", seats[expected].player, false);
       return;
     }
 
     if (l.hands[pname] && !takeFromHand(l, pname, data)) {
       socket.emit("cardRejected");
+      if (l.turn) io.in(room).emit("msg", l.turn, false);
       return;
     }
 
@@ -711,10 +758,15 @@ io.on("connection", (socket) => {
       data: data,
       maxCount: seats.length,
     });
-    //Hand is complete: no more cards until the table is cleared
+    //Hand is complete: no more cards until the table is cleared. Winner leads the next one.
     if (l.trick.length >= seats.length) {
+      l.pendingWinner = trickWinner(l.table, l.hukam);
       l.trick = [];
       l.locked = true;
+      l.turn = "";
+    } else {
+      l.turn = seats[(l.trickStart + l.trick.length) % seats.length].player;
+      io.in(room).emit("msg", l.turn, false);
     }
   });
 
@@ -723,6 +775,11 @@ io.on("connection", (socket) => {
     var l = liveState(socket.roomCode);
     l.locked = false;
     l.table = [];
+    if (l.pendingWinner) {
+      l.turn = l.pendingWinner;
+      l.pendingWinner = "";
+      io.in(socket.roomCode).emit("msg", l.turn, true);
+    }
     io.in(socket.roomCode).emit("clearBoard");
   });
 
@@ -791,6 +848,7 @@ io.on("connection", (socket) => {
     l.hands = {};
     l.table = [];
     l.turn = "";
+    l.pendingWinner = "";
     l.hukam = "";
     l.hidden = null;
     l.perPlayer = 0;
