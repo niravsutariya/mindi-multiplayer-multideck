@@ -23,6 +23,7 @@ var MAX_DECKS = 8;
 //Trump (hukam) modes: "katte" = first cut sets the trump, "hide" = hidden face-down card
 var MODES = ["katte", "hide"];
 var AUTO_START_SECONDS = 10; //game starts by itself this long after the room is full
+var RECONNECT_SECONDS = Math.max(5, parseInt(process.env.RECONNECT_SECONDS, 10) || 60);
 var ROOM_TTL_MS = 30 * 24 * 60 * 60 * 1000; //saved rooms expire after 30 days unused
 
 //---------------------------------------------------------------------------
@@ -88,6 +89,14 @@ function liveState(room) {
       trickStart: 0,
       locked: false,
       score: newScore(),
+      hands: {},
+      perPlayer: 0,
+      table: [],
+      turn: "",
+      hukam: "",
+      mindiCollected: { S: 0, D: 0, C: 0, H: 0 },
+      adminName: null,
+      waitTick: null,
     };
   return live[room];
 }
@@ -97,21 +106,195 @@ function modeOf(room) {
   return room && room.mode === "hide" ? "hide" : "katte";
 }
 
-//The players of one room in seat order. Only this list is sent to the clients (never other rooms' players).
+//The players of one room in seat order (including anyone we are waiting to reconnect).
 function playersOf(room) {
   return playerName.filter(function (p) {
     return p.roomCode == room;
   });
 }
 
+function seatedOf(room) {
+  return playersOf(room);
+}
+
+function connectedOf(room) {
+  return seatedOf(room).filter(function (p) {
+    return !p.away;
+  });
+}
+
+function awayOf(room) {
+  return seatedOf(room).filter(function (p) {
+    return p.away;
+  });
+}
+
 function socketsIn(room) {
-  return playerName
-    .filter(function (p) {
-      return p.roomCode == room;
-    })
-    .map(function (p) {
-      return p.socketId;
-    });
+  return connectedOf(room).map(function (p) {
+    return p.socketId;
+  });
+}
+
+//A saved room can be opened when it is not full, or when a seated player is away and may rejoin
+function roomHasSpace(code) {
+  var room = rooms[code];
+  if (!room) return false;
+  var seated = seatedOf(code);
+  if (seated.length < room.maxPlayers) return true;
+  return seated.some(function (p) {
+    return p.away;
+  });
+}
+
+function stopWait(room) {
+  var l = liveState(room);
+  if (l.waitTick) {
+    clearInterval(l.waitTick);
+    l.waitTick = null;
+  }
+}
+
+function waitLeft(room) {
+  var aways = awayOf(room);
+  if (!aways.length) return 0;
+  var until = Math.min.apply(
+    null,
+    aways.map(function (p) {
+      return p.awayUntil || 0;
+    }),
+  );
+  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+}
+
+function broadcastWait(room) {
+  var aways = awayOf(room);
+  if (!aways.length) {
+    io.in(room).emit("reconnectWait", null);
+    return;
+  }
+  io.in(room).emit("reconnectWait", {
+    names: aways.map(function (p) {
+      return p.player;
+    }),
+    left: waitLeft(room),
+  });
+}
+
+function beginWait(room) {
+  stopWait(room);
+  if (!awayOf(room).length) {
+    io.in(room).emit("reconnectWait", null);
+    var l = liveState(room);
+    if (l.started && l.turn) io.in(room).emit("msg", l.turn, true);
+    return;
+  }
+  broadcastWait(room);
+  liveState(room).waitTick = setInterval(function () {
+    if (!awayOf(room).length) {
+      beginWait(room);
+      return;
+    }
+    if (waitLeft(room) <= 0) {
+      stopWait(room);
+      abandonGame(room);
+      return;
+    }
+    broadcastWait(room);
+  }, 1000);
+}
+
+function resetLiveBoard(room) {
+  var l = liveState(room);
+  l.started = false;
+  l.hidden = null;
+  l.trick = [];
+  l.locked = false;
+  l.hands = {};
+  l.table = [];
+  l.turn = "";
+  l.hukam = "";
+  l.perPlayer = 0;
+  l.mindiCollected = { S: 0, D: 0, C: 0, H: 0 };
+  l.current = null;
+}
+
+function abandonGame(room) {
+  playerName = playerName.filter(function (p) {
+    return !(p.roomCode === room && p.away);
+  });
+  stopWait(room);
+  resetLiveBoard(room);
+  ensureAdmin(room);
+  io.in(room).emit("player", seatedOf(room));
+  io.in(room).emit("reconnectWait", null);
+  io.in(room).emit("clearEverything");
+}
+
+function ensureAdmin(room) {
+  var l = liveState(room);
+  var seated = seatedOf(room);
+  if (!seated.length) {
+    l.adminName = null;
+    return;
+  }
+  var stillHere = seated.some(function (p) {
+    return p.player === l.adminName && !p.away;
+  });
+  if (stillHere) return;
+  var next = seated.find(function (p) {
+    return !p.away;
+  });
+  l.adminName = next ? next.player : null;
+  if (next) io.to(next.socketId).emit("adminStatus", true);
+}
+
+function cardFile(src) {
+  return String(src || "").split("/").pop().split("?")[0];
+}
+
+function takeFromHand(l, name, src) {
+  var file = cardFile(src);
+  var hand = l.hands[name] || [];
+  var i = hand.findIndex(function (c) {
+    return c.name === file;
+  });
+  if (i === -1) return false;
+  hand.splice(i, 1);
+  return true;
+}
+
+function gameSnapshot(room, name) {
+  var l = liveState(room);
+  var seated = seatedOf(room);
+  var names = seated.map(function (p) {
+    return p.player;
+  });
+  var hiddenHolder = "";
+  if (l.hidden && !l.hidden.revealed) {
+    hiddenHolder = l.hidden.holderName || "";
+  }
+  var handLeft = {};
+  names.forEach(function (n) {
+    handLeft[n] = (l.hands[n] || []).length;
+  });
+  return {
+    names: names,
+    away: seated.filter(function (p) { return p.away; }).map(function (p) { return p.player; }),
+    waitLeft: waitLeft(room),
+    hand: l.hands[name] || [],
+    perPlayer: l.perPlayer || 0,
+    table: l.table || [],
+    turn: l.turn || "",
+    hukam: l.hukam || "",
+    score: l.score,
+    hiddenFrom: hiddenHolder,
+    hiddenHeld: !!(l.hidden && !l.hidden.revealed && hiddenHolder === name),
+    mindiCollected: l.mindiCollected || { S: 0, D: 0, C: 0, H: 0 },
+    admin: l.adminName === name,
+    locked: !!l.locked,
+    handLeft: handLeft,
+    started: !!l.started,
+  };
 }
 
 //---------------------------------------------------------------------------
@@ -158,7 +341,7 @@ app.post("/joinroom", (req, res) => {
       tab: "join",
       code: code,
     });
-  if (socketsIn(code).length >= rooms[code].maxPlayers)
+  if (!roomHasSpace(code))
     return renderMain(res, {
       error: "This room is already full.",
       tab: "join",
@@ -211,12 +394,14 @@ var suits = ["C", "D", "H", "S"];
 var cardNumber = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
 var weight = [14, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 
-//Builds a shuffled-ready pile made of `decks` full 52 card decks
+//Builds a shuffled-ready pile made of `decks` decks. Only ranks above 6 are served
+//(7, 8, 9, 10, J, Q, K, A = 32 cards per deck). 2 to 6 stay in the box.
 function buildDeck(decks) {
   var deck = [];
   for (var d = 0; d < decks; ++d) {
     for (var s = 0; s < 4; ++s) {
       for (var n = 0; n < 13; ++n) {
+        if (weight[n] < 7) continue;
         deck.push({
           cardNumber: cardNumber[n],
           suit: suits[s],
@@ -229,19 +414,30 @@ function buildDeck(decks) {
   return deck;
 }
 
+//When 32 × decks does not split equally, drop that many cards so everyone holds the same number.
+//Sevens go first; if there are not enough 7s, eights (then nines) follow. Mindis (10s) are never dropped.
+function dropUneven(deck, nPlayers) {
+  var leftover = deck.length % nPlayers;
+  if (!leftover) return;
+  deck.sort(function (a, b) {
+    return a.weight - b.weight;
+  });
+  deck.splice(0, leftover);
+}
+
 //Opens a saved room. The first player in an empty room is the owner (admin)
 app.get("/:id(\\d{6})", (req, res) => {
   var id = req.params.id;
   var room = rooms[id];
-  var inRoom = socketsIn(id).length;
-  if (room && inRoom < room.maxPlayers) {
+  if (room && roomHasSpace(id)) {
     res.render("mindi", {
       roomCode: id,
-      admin: inRoom == 0,
+      admin: connectedOf(id).length == 0,
       maxPlayers: room.maxPlayers,
       decks: room.decks,
       mode: modeOf(room),
       autoStartSeconds: AUTO_START_SECONDS,
+      reconnectSeconds: RECONNECT_SECONDS,
     });
   } else res.status(404).render("notfound");
 });
@@ -303,8 +499,10 @@ function drawFirstSeat(deck, n) {
 //Deals a new game. Only works when the room is full.
 function startGame(room) {
   var settings = rooms[room];
-  var sockets = socketsIn(room);
-  if (!settings || sockets.length !== settings.maxPlayers) return false;
+  var seated = seatedOf(room);
+  if (!settings || seated.length !== settings.maxPlayers) return false;
+  if (seated.some(function (p) { return p.away; })) return false;
+  var sockets = seated.map(function (p) { return p.socketId; });
 
   var l = liveState(room);
   if (l.timer) {
@@ -315,16 +513,26 @@ function startGame(room) {
   l.hidden = null; //no hidden trump card yet in this game
   l.trick = [];
   l.locked = false;
+  l.hands = {};
+  l.table = [];
+  l.turn = "";
+  l.hukam = "";
+  l.mindiCollected = { S: 0, D: 0, C: 0, H: 0 };
   l.score = newScore(); //every new game starts from zero
   io.in(room).emit("teamScore", l.score);
   io.in(room).emit("getUI");
 
   var deck = buildDeck(settings.decks);
   for (var k = 0; k < 5; ++k) shuffle(deck);
+  dropUneven(deck, sockets.length); //7s first, so the remaining pile deals evenly
+  for (var k = 0; k < 5; ++k) shuffle(deck);
 
   //Who plays (and is dealt) first. Seats are in joining order, seat s is in Team A when s is even.
-  var names = playerName.filter((p) => p.roomCode === room).map((p) => p.player);
+  var names = seated.map(function (p) { return p.player; });
   var n = sockets.length;
+  names.forEach(function (nm) {
+    l.hands[nm] = [];
+  });
   var firstSeat, reason;
   var drawn = null;
   //The result of the last game of this room (a game that was cut short counts as "no change")
@@ -346,6 +554,7 @@ function startGame(room) {
     reason = "next";
   }
   l.current = { name: names[firstSeat] };
+  l.turn = names[firstSeat];
   io.in(room).emit("firstTurn", {
     first: firstSeat,
     name: names[firstSeat],
@@ -355,13 +564,8 @@ function startGame(room) {
     draw: drawn,
   });
 
-  //Cards that can't be dealt equally are dropped (lowest cards first, never a mindi)
   var perPlayer = Math.floor(deck.length / sockets.length);
-  var leftover = deck.length - perPlayer * sockets.length;
-  if (leftover > 0) {
-    deck.sort((a, b) => a.weight - b.weight);
-    deck.splice(0, leftover);
-  }
+  l.perPlayer = perPlayer;
   for (var k = 0; k < 5; ++k) shuffle(deck);
 
   //Hide mode: the system secretly keeps one random card of the player who plays first face down.
@@ -376,13 +580,16 @@ function startGame(room) {
       suit: deck[hiddenAt].suit,
       card: deck[hiddenAt],
       socketId: sockets[firstSeat],
+      holderName: names[firstSeat],
       revealed: false,
     };
     io.to(l.hidden.socketId).emit("hiddenHeld");
   }
   for (var c = 0; c < dealt; ++c) {
     if (c === hiddenAt) continue;
-    io.to(sockets[(firstSeat + c) % n]).emit("sendData", deck[c], perPlayer);
+    var seat = (firstSeat + c) % n;
+    l.hands[names[seat]].push(deck[c]);
+    io.to(sockets[seat]).emit("sendData", deck[c], perPlayer);
   }
   if (hiddenAt !== -1) {
     //everybody is told whose hand the face-down card was taken from (never which card it is)
@@ -399,37 +606,63 @@ io.on("connection", (socket) => {
   console.log("Connected");
 
   socket.on("name", (msg) => {
-    var room = rooms[msg.roomCode];
-    if (!room || socketsIn(msg.roomCode).length >= room.maxPlayers) return;
+    var code = msg.roomCode;
+    var room = rooms[code];
+    if (!room) return;
     //Already joined with this connection
     if (playerName.some((p) => p.socketId === socket.id)) return;
     //Names are used to know whose turn it is, so two players can't share one
     msg.name = String(msg.name || "").trim().slice(0, 20);
     if (!msg.name) return;
-    var taken = playerName.some(
-      (p) =>
-        p.roomCode === msg.roomCode &&
-        String(p.player).toLowerCase() === msg.name.toLowerCase()
-    );
-    if (taken) {
+    var seated = seatedOf(code);
+    var existing = seated.find(function (p) {
+      return String(p.player).toLowerCase() === msg.name.toLowerCase();
+    });
+    if (existing && !existing.away) {
       socket.emit("nameTaken");
       return;
     }
-    socket.join(msg.roomCode);
+    if (existing && existing.away) {
+      existing.away = false;
+      existing.awayUntil = 0;
+      existing.socketId = socket.id;
+      socket.join(code);
+      socket.name = existing.player;
+      socket.roomCode = code;
+      var liveNow = liveState(code);
+      if (liveNow.hidden && liveNow.hidden.holderName === existing.player)
+        liveNow.hidden.socketId = socket.id;
+      socket.emit("nameAccepted", existing.player);
+      socket.emit("adminStatus", liveNow.adminName === existing.player);
+      socket.emit("teamScore", liveNow.score);
+      io.in(code).emit("player", seatedOf(code));
+      if (liveNow.started) socket.emit("resume", gameSnapshot(code, existing.player));
+      beginWait(code);
+      return;
+    }
+    if (seated.length >= room.maxPlayers || liveState(code).started) {
+      socket.emit("roomFull");
+      return;
+    }
+    socket.join(code);
     socket.emit("nameAccepted", msg.name);
-    socket.emit("teamScore", liveState(msg.roomCode).score);
+    var liveJoin = liveState(code);
+    if (!seated.length) liveJoin.adminName = msg.name;
+    socket.emit("adminStatus", liveJoin.adminName === msg.name);
+    socket.emit("teamScore", liveJoin.score);
     socket.name = msg.name;
-    socket.roomCode = msg.roomCode;
+    socket.roomCode = code;
     playerName.push({
       player: msg.name,
-      roomCode: msg.roomCode,
+      roomCode: code,
       socketId: socket.id,
+      away: false,
+      awayUntil: 0,
     });
     room.lastUsed = Date.now();
     saveRooms();
-    io.in(msg.roomCode).emit("player", playersOf(msg.roomCode));
-    if (socketsIn(msg.roomCode).length === room.maxPlayers)
-      beginCountdown(msg.roomCode);
+    io.in(code).emit("player", playersOf(code));
+    if (connectedOf(code).length === room.maxPlayers) beginCountdown(code);
   });
 
   //Owner pressed the start button (works during the countdown too)
@@ -438,6 +671,8 @@ io.on("connection", (socket) => {
   });
 
   socket.on("turn", (data, toast) => {
+    if (!socket.roomCode) return;
+    liveState(socket.roomCode).turn = data;
     io.in(socket.roomCode).emit("msg", data, toast);
   });
 
@@ -445,24 +680,36 @@ io.on("connection", (socket) => {
   socket.on("card", (data, username) => {
     var room = socket.roomCode;
     var l = liveState(room);
-    var seats = playerName.filter((p) => p.roomCode === room);
+    var seats = seatedOf(room);
     var seat = seats.findIndex((p) => p.socketId === socket.id);
     if (seat === -1) return;
+    var pname = seats[seat].player;
+
+    if (awayOf(room).length) {
+      socket.emit("cardRejected");
+      return;
+    }
 
     var expected = l.trick.length ? (l.trickStart + l.trick.length) % seats.length : seat;
-    if (l.locked || l.trick.indexOf(socket.id) !== -1 || seat !== expected) {
+    if (l.locked || l.trick.indexOf(pname) !== -1 || seat !== expected) {
       socket.emit("cardRejected");
       //put everyone's "whose turn" back to the right player
       if (!l.locked && l.trick.length) io.in(room).emit("msg", seats[expected].player, false);
       return;
     }
 
+    if (l.hands[pname] && !takeFromHand(l, pname, data)) {
+      socket.emit("cardRejected");
+      return;
+    }
+
     if (!l.trick.length) l.trickStart = seat;
-    l.trick.push(socket.id);
+    l.trick.push(pname);
+    l.table.push({ username: pname, src: "/images/cards/" + cardFile(data) });
     io.in(room).emit("cardMsg", {
-      username: username,
+      username: pname,
       data: data,
-      maxCount: socketsIn(room).length,
+      maxCount: seats.length,
     });
     //Hand is complete: no more cards until the table is cleared
     if (l.trick.length >= seats.length) {
@@ -473,7 +720,9 @@ io.on("connection", (socket) => {
 
   socket.on("clear", () => {
     //Every player sends this; only the first one after a full hand matters
-    liveState(socket.roomCode).locked = false;
+    var l = liveState(socket.roomCode);
+    l.locked = false;
+    l.table = [];
     io.in(socket.roomCode).emit("clearBoard");
   });
 
@@ -483,6 +732,7 @@ io.on("connection", (socket) => {
 
   //Katte: the suit of the first cut is the trump and is shown to everyone
   socket.on("hukam", (data) => {
+    liveState(socket.roomCode).hukam = data;
     io.in(socket.roomCode).emit("hukamShow", data);
   });
 
@@ -494,14 +744,18 @@ io.on("connection", (socket) => {
     if (!l.hidden || l.hidden.revealed) return;
     l.hidden.revealed = true;
     //everyone sees the hidden card fly out of the Hukam box before the suit is shown
+    var holderName = l.hidden.holderName || "";
     var holder = playerName.find((p) => p.socketId === l.hidden.socketId);
+    if (!holderName && holder) holderName = holder.player;
+    l.hukam = l.hidden.suit;
+    if (holderName && l.hands[holderName]) l.hands[holderName].push(l.hidden.card);
     io.in(room).emit("hiddenReveal", {
       name: l.hidden.card.name,
       suit: l.hidden.suit,
-      holder: holder ? holder.player : "",
+      holder: holderName,
     });
     io.in(room).emit("hukamShow", l.hidden.suit);
-    io.to(l.hidden.socketId).emit("hukamReturn", l.hidden.card);
+    if (l.hidden.socketId) io.to(l.hidden.socketId).emit("hukamReturn", l.hidden.card);
   });
 
   //The owner's screen works out who won each hand; the score is kept per team here
@@ -516,6 +770,11 @@ io.on("connection", (socket) => {
   });
 
   socket.on("mindiHighlight", (data) => {
+    var l = liveState(socket.roomCode);
+    (data || []).forEach(function (suit) {
+      if (l.mindiCollected[suit] == null) l.mindiCollected[suit] = 0;
+      l.mindiCollected[suit] += 1;
+    });
     io.in(socket.roomCode).emit("mindiAccepted", data);
   });
 
@@ -529,6 +788,14 @@ io.on("connection", (socket) => {
     }
     l.trick = [];
     l.locked = false;
+    l.hands = {};
+    l.table = [];
+    l.turn = "";
+    l.hukam = "";
+    l.hidden = null;
+    l.perPlayer = 0;
+    l.mindiCollected = { S: 0, D: 0, C: 0, H: 0 };
+    l.started = false;
     io.in(socket.roomCode).emit("clearEverything");
   });
 
@@ -549,16 +816,24 @@ io.on("connection", (socket) => {
     var room = socket.roomCode;
     if (!room) return; //never entered a name
     var index = playerName.findIndex((p) => p.socketId == socket.id);
-    if (index !== -1) playerName.splice(index, 1);
+    if (index === -1) return;
+    var l = liveState(room);
 
-    //The room stays saved; the game just resets until everyone is back
-    cancelCountdown(room);
-    liveState(room).started = false;
-    liveState(room).hidden = null;
-    liveState(room).trick = [];
-    liveState(room).locked = false;
+    //Before the game starts a leaving player just frees their seat
+    if (!l.started) {
+      playerName.splice(index, 1);
+      cancelCountdown(room);
+      ensureAdmin(room);
+      io.in(room).emit("player", playersOf(room));
+      return;
+    }
+
+    //Mid-game: keep their seat and cards for RECONNECT_SECONDS so they can rejoin the same turn
+    var p = playerName[index];
+    p.away = true;
+    p.awayUntil = Date.now() + RECONNECT_SECONDS * 1000;
     io.in(room).emit("player", playersOf(room));
-    io.in(room).emit("clearEverything");
+    beginWait(room);
   });
 });
 

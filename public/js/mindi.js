@@ -1,18 +1,17 @@
 //Global Methods Declaration
 const roomCode = document.getElementById('roomCode').innerHTML
-const admin = document.getElementById('admin').innerHTML
+var isAdmin = false;
 var playCorner = document.getElementById('playCorner');
 //Room settings chosen while creating the room
 const maxPlayers = parseInt(document.getElementById('maxPlayers').innerHTML,10);
 const decks = parseInt(document.getElementById('decks').innerHTML,10);
 const totalMindis = 4*decks;            //every deck has four 10s
 const mode = document.getElementById('mode').innerHTML;   //'katte' (cut) or 'hide' (hidden trump card)
+const reconnectSeconds = parseInt((document.getElementById('reconnectSeconds')||{}).innerHTML,10) || 60;
 //Hide mode: the system secretly keeps one dealt card face down (nobody knows which). Its suit is the trump.
 var heldBack = false;                   //true while one of my cards is the hidden trump card
-if(admin=='true'){
-  document.getElementById('start').disabled = true;
-  document.getElementById('end').style.visibility = 'hidden';
-}
+var paused = false;                     //true while we wait for a dropped player to reconnect
+var named = false;                      //true after the server accepts our name (so a socket reconnect can rejoin)
 setSeatsVisibility('hidden');
 
 //Shows/hides every seat around the table
@@ -72,17 +71,49 @@ async function askName(note){
   username = name.trim();
   socket.emit('name',{name:username,roomCode:roomCode})
 }
-askName();
+
+function joinWithSavedName(){
+  var saved = readLocal('mindiName');
+  if (saved && readLocal('mindiLastRoom') === roomCode) {
+    username = saved.trim();
+    socket.emit('name',{name:username,roomCode:roomCode});
+    return;
+  }
+  askName('Use the same name to rejoin if you refresh or lose the internet.');
+}
+
+var joinSent = false;
+function tryJoin(){
+  if (named && username) {
+    socket.emit('name',{name:username,roomCode:roomCode});
+    return;
+  }
+  if (!named && !joinSent) {
+    joinSent = true;
+    joinWithSavedName();
+  }
+}
+socket.on('connect', tryJoin);
+if (socket.connected) tryJoin();
 
 //Every player needs their own name (it decides whose turn it is)
 socket.on('nameTaken',()=>{
+  named = false;
   askName('This name is already used in this room. Please choose a different name.');
+})
+socket.on('roomFull',()=>{
+  named = false;
+  askName('This game is already in progress. Enter the same name you used to rejoin.');
 })
 //Remember name and room in this browser so it is quick to come back
 socket.on('nameAccepted',(name)=>{
+  named = true;
   username = name;
   writeLocal('mindiName', name);
   writeLocal('mindiLastRoom', roomCode);
+})
+socket.on('adminStatus', function(on){
+  applyAdmin(on);
 })
 
 //The server only allows one card per turn: if it refused mine, I get the card back
@@ -107,13 +138,13 @@ function writeLocal(key,value){
 var countdownBox = document.getElementById('countdown');
 function showCountdown(seconds){
   countdownBox.innerHTML = 'All players have joined!<br>Game starts in <b>'+seconds+'</b>'+
-    (admin=='true' ? '<br><small>or press Start Now</small>' : '');
+    (isAdmin ? '<br><small>or press Start Now</small>' : '');
   countdownBox.style.display = 'block';
-  if(admin=='true') document.getElementById('start').innerHTML = 'Start Now';
+  if(isAdmin) document.getElementById('start').innerHTML = 'Start Now';
 }
 function hideCountdown(){
   countdownBox.style.display = 'none';
-  if(admin=='true') document.getElementById('start').innerHTML = 'Start New Game';
+  if(isAdmin) document.getElementById('start').innerHTML = 'Start New Game';
 }
 socket.on('countdown',showCountdown);
 socket.on('countdownCancel',hideCountdown);
@@ -123,9 +154,10 @@ socket.on('countdownCancel',hideCountdown);
 socket.on('player',playerList =>{
   playerNames = [];
   var roomPlayers = playerList.filter(function(p){ return p.roomCode == roomCode; });
-  if(admin=='true'){
+  if(isAdmin){
     //Game can start only when the room is full
-    document.getElementById('start').disabled = roomPlayers.length != maxPlayers;
+    var startBtn = document.getElementById('start');
+    if (startBtn) startBtn.disabled = roomPlayers.length != maxPlayers;
   }
   //Players are listed under their team (seats alternate: 1st, 3rd.. are Team A, 2nd, 4th.. are Team B)
   var lists = [document.getElementById("teamAList"), document.getElementById("teamBList")];
@@ -142,10 +174,12 @@ socket.on('player',playerList =>{
         myrank = playerNames.length-1;       //my seat in THIS room (the list also holds the players of other rooms)
       node.appendChild(document.createTextNode(playerList[i].player));
       node.className = team==0 ? 'teamA' : 'teamB';
+      if (playerList[i].away) node.classList.add('away');
       node.setAttribute("id",playerList[i].player);
       lists[team].appendChild(node);
     }
   }
+  markAwaySeats(roomPlayers);
 })
 
 //Team scoreboard: the server keeps the score, everybody just shows it
@@ -302,7 +336,7 @@ socket.on('sendData',(data,e)=>{
 //Leading a hand: every card. Otherwise I must follow the led suit if I still have it.
 function updatePlayable(){
   var imgs = document.getElementById('imgStack').getElementsByTagName('img');
-  var myTurn = (turn == username);
+  var myTurn = (turn == username) && !paused;
   //Hide mode: my hidden card came back but is still "flying" into my hand. It is my turn, so it must
   //be playable now (it may be the card I have to follow suit with): let it land at once.
   if(myTurn){
@@ -356,7 +390,7 @@ function addCardToHand(data, sorted){
   addedCard = elem;
 
   elem.addEventListener('click', function(){
-      if(turn == username){
+      if(turn == username && !paused){
         let suit = elem.src.split("/").pop().split(".")[0];
         var suitIndex = suit.length - 1
         if(count>0){
@@ -436,7 +470,7 @@ function setCards(){
 
 //Highlight player with the turn
 socket.on('msg',(data,toast)=>{
-  if(admin=='true'){
+  if(isAdmin){
     //Once every mindi is collected and the teams are not level, the game is decided
     var t = teamTotals();
     if(t.mindiA+t.mindiB == totalMindis && t.mindiA != t.mindiB && totalCards>0){
@@ -535,7 +569,7 @@ socket.on('cardMsg',data=>{
     lastPlay.elem = null;
     layoutHand();
   }
-  if(admin=='true'){
+  if(isAdmin){
     let suit = (data.data).split("/").pop().split(".")[0];
     let suitindex = suit.length -1;
     if(suit.length==3){
@@ -614,7 +648,7 @@ function doit(){
   //Hide mode: if the trump was never revealed, the face-down card comes back for the last hand
   if(mode=='hide' && heldBack && totalCards==1)
     socket.emit('revealTrump');
-  if(admin=='true'){
+  if(isAdmin){
     //The winner's team gets the hand and every mindi (10) that was on the table
     if(mindi)
       socket.emit('mindiHighlight',mindisuit);
@@ -631,7 +665,7 @@ function doit(){
   
   mindi=false;
   mindisuit = [];
-  if(admin == "true")
+  if(isAdmin)
     checkTurn();
   currentMax = {};
 }
@@ -687,9 +721,14 @@ function clearEverything(){
   setHukamBox(false);
 
 
-  if(admin=='true'){
-    document.getElementById('start').style.visibility = 'visible'
-    document.getElementById('end').style.visibility = 'hidden';
+  if(isAdmin){
+    var startBtn = document.getElementById('start');
+    var endBtn = document.getElementById('end');
+    if (startBtn) {
+      startBtn.style.visibility = 'visible';
+      startBtn.disabled = playerNames.length != maxPlayers;
+    }
+    if (endBtn) endBtn.style.visibility = 'hidden';
   }
   if(playerNames.length==maxPlayers){
     showResult();
@@ -737,20 +776,20 @@ function setHukamBox(show){
   if(box) box.classList.toggle('show', show);
 }
 
-socket.on('hukamShow',(data)=>{
-  hukam = data;
+function setHukamSuit(suit){
+  hukam = suit;
   setHukamFrom('');         //the trump is known now, no card is hidden any more
-  var s;
-  if(hukam=='H')
-    s = 'suit-H.svg'
-  if(hukam=='S')
-    s = 'suit-S.svg'
-  if(hukam=='C')
-    s = 'suit-C.svg'
-  if(hukam=='D')
-    s = 'suit-D.svg'
+  var s = 'NA.png';
+  if(hukam=='H') s = 'suit-H.svg';
+  if(hukam=='S') s = 'suit-S.svg';
+  if(hukam=='C') s = 'suit-C.svg';
+  if(hukam=='D') s = 'suit-D.svg';
   document.getElementById('hukam').src = '/images/cards/'+s;
   setHukamBox(true);   //trump is final now
+}
+
+socket.on('hukamShow',(data)=>{
+  setHukamSuit(data);
 })
 
 //Hide mode: the system hid a card face down, nobody knows its suit until it is revealed
@@ -889,7 +928,8 @@ function showToast(){
 //Sent by the server whenever a game starts (owner button or automatic start)
 socket.on('getUI',()=>{
   hideCountdown();
-  if(admin=='true'){
+  paused = false;
+  if(isAdmin){
     document.getElementById('start').style.visibility = 'hidden';
     document.getElementById('end').style.visibility = 'visible';
   }
@@ -973,6 +1013,195 @@ socket.on('firstTurn',(d)=>{
     title: title,
     html: html,
   });
-  if(admin=='true')
+  if(isAdmin)
     socket.emit('turn',turn,true)
 })
+
+function applyAdmin(on){
+  isAdmin = !!on;
+  var box = document.getElementById('adminControls');
+  if (box) box.style.display = isAdmin ? '' : 'none';
+  var startBtn = document.getElementById('start');
+  if (isAdmin && startBtn) startBtn.disabled = playerNames.length != maxPlayers;
+}
+
+function markAwaySeats(list){
+  var awayNames = {};
+  (list || []).forEach(function(p){ if (p.away) awayNames[p.player] = true; });
+  for (var s = 1; s <= maxPlayers; s++) {
+    var el = document.getElementById('player'+s+'detail');
+    var nm = document.getElementById('player'+s);
+    if (el && nm) el.classList.toggle('away', !!awayNames[nm.textContent]);
+  }
+}
+
+function layoutSeats(){
+  var i;
+  for (i = 0; i < playerNames.length; ++i) {
+    if (playerNames[i] == username) break;
+  }
+  for (var j = 1; j <= playerNames.length; ++j) {
+    document.getElementById('player'+j).textContent = playerNames[i];
+    document.getElementById('player'+j+'detail').style.visibility = 'visible';
+    document.getElementById('player'+j+'detail').className = 'seat ' + (i%2==0 ? 'teamA' : 'teamB');
+    i = (++i) % playerNames.length;
+  }
+}
+
+function wipeBoardKeepScore(){
+  while (playCorner.hasChildNodes()) playCorner.removeChild(playCorner.firstChild);
+  var imgStack = document.getElementById('imgStack');
+  while (imgStack.hasChildNodes()) imgStack.removeChild(imgStack.firstChild);
+  counterSuit['S'] = 0;
+  counterSuit['D'] = 0;
+  counterSuit['C'] = 0;
+  counterSuit['H'] = 0;
+  cards = {S:[], D:[], C:[], H:[]};
+  count = 0;
+  totalCards = 0;
+  handDealt = false;
+  lastPlay = null;
+  hiddenFrom = '';
+  hukam = '';
+  heldBack = false;
+  unique = 0;
+  mindi = false;
+  mindisuit = [];
+  currentMax = {};
+  var flying = document.querySelectorAll('.reveal-card, .fly-card');
+  for (var f = 0; f < flying.length; ++f) flying[f].parentNode.removeChild(flying[f]);
+}
+
+function rebuildMaxFromTable(table){
+  currentMax = {};
+  mindi = false;
+  mindisuit = [];
+  (table || []).forEach(function(item){
+    var suit = String(item.src || '').split('/').pop().split('.')[0];
+    var suitindex = suit.length - 1;
+    if (suit.length == 3) {
+      mindi = true;
+      mindisuit.push(suit[suitindex]);
+    }
+    var w = getWeight(suit);
+    if (!currentMax.player) {
+      currentMax.player = item.username;
+      currentMax.cardSuit = suit[suitindex];
+      currentMax.card = w;
+      currentMax.hukam = currentMax.cardSuit == hukam;
+      return;
+    }
+    currentMax.hukam = (currentMax.cardSuit == hukam);
+    if (currentMax.hukam == true && suit[suitindex] == hukam && currentMax.card <= w) {
+      currentMax.player = item.username;
+      currentMax.cardSuit = suit[suitindex];
+      currentMax.card = w;
+      currentMax.hukam = true;
+    } else if (currentMax.hukam == false && suit[suitindex] == hukam) {
+      currentMax.player = item.username;
+      currentMax.cardSuit = suit[suitindex];
+      currentMax.card = w;
+      currentMax.hukam = true;
+    } else if (currentMax.hukam == false && suit[suitindex] != hukam && currentMax.card <= w && suit[suitindex] == currentMax.cardSuit) {
+      currentMax.player = item.username;
+      currentMax.cardSuit = suit[suitindex];
+      currentMax.card = w;
+      currentMax.hukam = false;
+    }
+  });
+}
+
+function showReconnectWait(info){
+  paused = true;
+  updatePlayable();
+  var who = (info.names || []).map(escapeHtml).join(', ');
+  countdownBox.innerHTML = 'Waiting for <b>'+who+'</b> to reconnect<br><b>'+info.left+'</b><br><small>Same game and turn if they are back within '+reconnectSeconds+'s</small>';
+  countdownBox.style.display = 'block';
+}
+
+socket.on('reconnectWait', function(info){
+  if (!info) {
+    paused = false;
+    hideCountdown();
+    updatePlayable();
+    return;
+  }
+  showReconnectWait(info);
+});
+
+socket.on('resume', function(snap){
+  if (!snap || !snap.started) return;
+  playerNames = snap.names || [];
+  myrank = playerNames.indexOf(username);
+  applyAdmin(snap.admin);
+  hideCountdown();
+  wipeBoardKeepScore();
+  layoutSeats();
+  if (isAdmin) {
+    document.getElementById('start').style.visibility = 'hidden';
+    document.getElementById('end').style.visibility = 'visible';
+  }
+  if (snap.score) {
+    teamScore = snap.score;
+    ['A','B'].forEach(function(t){
+      document.getElementById('mindi'+t).innerHTML = teamScore[t].m;
+      document.getElementById('hands'+t).innerHTML = teamScore[t].h;
+    });
+  }
+  expectedCards = snap.perPlayer;
+  (snap.hand || []).forEach(function(c){
+    counterSuit[c.suit]++;
+    cards[c.suit].push(c);
+    addCardToHand(c, false);
+  });
+  totalCards = (snap.hand || []).length + (snap.hiddenHeld ? 1 : 0);
+  cardsCount = totalCards;
+  heldBack = !!snap.hiddenHeld;
+  handDealt = true;
+  if (document.getElementById('imgStack').children.length) {
+    setCards();
+    layoutHand();
+  }
+  handLeft = snap.handLeft || {};
+  renderHandCounts();
+  (snap.table || []).forEach(function(item, idx){
+    var elem = document.createElement('img');
+    elem.src = item.src;
+    elem.setAttribute('id', 'play'+idx);
+    playCorner.appendChild(elem);
+  });
+  count = (snap.table || []).length;
+  layoutPlayed();
+  mindiCollected = {S:0,D:0,C:0,H:0};
+  ['S','H','C','D'].forEach(function(suit){
+    var n = (snap.mindiCollected && snap.mindiCollected[suit]) || 0;
+    mindiCollected[suit] = n;
+    document.getElementById(suit+'10').style.opacity = n ? 1 : 0.5;
+    document.getElementById(suit+'10').style.border = n ? 'thick solid green' : '2px solid transparent';
+    var caption = document.getElementById('mcount'+suit);
+    if (caption) caption.innerHTML = n+'/'+decks;
+  });
+  if (snap.hukam) setHukamSuit(snap.hukam);
+  else if (snap.hiddenFrom) {
+    hiddenFrom = snap.hiddenFrom;
+    document.getElementById('hukam').src = '/images/cards/back.svg';
+    setHukamBox(true);
+    setHukamFrom(snap.hiddenFrom+"'s card");
+  }
+  if (isAdmin) rebuildMaxFromTable(snap.table || []);
+  turn = snap.turn;
+  paused = !!(snap.away && snap.away.length);
+  if (turn) {
+    var nameEl = document.getElementById(turn);
+    for (var i = 0; i < playerNames.length; ++i) {
+      document.getElementById(playerNames[i]).classList.remove('turn');
+      document.getElementById('player'+(i+1)+'detail').classList.toggle('turn', document.getElementById('player'+(i+1)).textContent == turn);
+    }
+    if (nameEl) nameEl.classList.add('turn');
+  }
+  markAwaySeats((snap.names || []).map(function(n){
+    return { player: n, away: (snap.away || []).indexOf(n) !== -1 };
+  }));
+  updatePlayable();
+  if (paused && snap.waitLeft) showReconnectWait({ names: snap.away, left: snap.waitLeft });
+});

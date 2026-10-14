@@ -27,6 +27,7 @@
     <span id="maxPlayers"><%= maxPlayers %></span>
     <span id="decks"><%= decks %></span>
     <span id="mode"><%= mode %></span>
+    <span id="reconnectSeconds"><%= typeof reconnectSeconds === 'number' ? reconnectSeconds : 60 %></span>
   </div>
 
   <header class="topbar">
@@ -99,12 +100,10 @@
     </aside>
 
     <main class="stage">
-      <% if (admin) { %>
-      <div class="controls">
+      <div class="controls" id="adminControls" style="display:none">
         <button class="btn primary" id="start" type="button" onclick="start()">Start New Game</button>
-        <button class="btn dark" id="end" type="button" onclick="endGame()">End Game</button>
+        <button class="btn dark" id="end" type="button" onclick="endGame()" style="visibility:hidden">End Game</button>
       </div>
-      <% } %>
 
       <section class="table">
         <div class="felt"></div>

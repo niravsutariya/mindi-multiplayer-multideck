@@ -123,11 +123,26 @@
           hint.textContent = 'Players must be even (two equal teams).';
           return;
         }
-        var total = 52 * d;
-        var each = Math.floor(total / p);
-        var removed = total % p;
-        hint.textContent = total + ' cards, ' + each + ' per player, ' + (4 * d) + ' mindis' +
-          (removed ? ' (' + removed + ' lowest card' + (removed > 1 ? 's' : '') + ' removed)' : '') + '.';
+        //Only 7–Ace are dealt (32 per deck). Leftover cards that don't split equally are dropped: 7s first.
+        var total = 32 * d;
+        var leftover = total % p;
+        var each = (total - leftover) / p;
+        var extra = '';
+        if (leftover) {
+          var ofRank = 4 * d;
+          var drop7 = Math.min(ofRank, leftover);
+          var rest = leftover - drop7;
+          var bits = [];
+          if (drop7) bits.push(drop7 + (drop7 === 1 ? ' seven' : ' sevens'));
+          if (rest) {
+            var drop8 = Math.min(ofRank, rest);
+            rest -= drop8;
+            if (drop8) bits.push(drop8 + (drop8 === 1 ? ' eight' : ' eights'));
+            if (rest) bits.push(rest + (rest === 1 ? ' nine' : ' nines'));
+          }
+          extra = ' (' + bits.join(' and ') + ' removed so everyone has the same number)';
+        }
+        hint.textContent = total + ' cards (7–Ace), ' + each + ' per player, ' + (4 * d) + ' mindis' + extra + '.';
       }
       player.addEventListener('input', updateHint);
       decks.addEventListener('input', updateHint);
