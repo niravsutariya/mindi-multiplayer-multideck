@@ -544,13 +544,6 @@ function setCards(){
 
 //Highlight player with the turn
 socket.on('msg',(data,toast)=>{
-  if(isAdmin){
-    //Once every mindi is collected and the teams are not level, the game is decided
-    var t = teamTotals();
-    if(t.mindiA+t.mindiB == totalMindis && t.mindiA != t.mindiB && totalCards>0){
-      document.getElementById('end').click();return;
-    }
-  }
   turn = data;
   if(!turn) return;
   if(toast){

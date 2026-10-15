@@ -701,19 +701,151 @@ function leadSuitOf(l) {
   return parsePlayed(l.table[0].src).suit;
 }
 
-function pickBotCard(l, name) {
+function isMindiCard(c) {
+  return !!c && c.weight === 10;
+}
+
+function byLow(a, b) {
+  return a.weight - b.weight;
+}
+
+function lowestCard(cards, allowMindi) {
+  if (!cards || !cards.length) return null;
+  var pool = allowMindi
+    ? cards.slice()
+    : cards.filter(function (c) {
+        return !isMindiCard(c);
+      });
+  if (!pool.length) pool = cards.slice();
+  pool.sort(byLow);
+  return pool[0];
+}
+
+function mindiIn(cards) {
+  return (cards || []).filter(isMindiCard);
+}
+
+function longestOffSuit(hand, led) {
+  var map = {};
+  (hand || []).forEach(function (c) {
+    if (c.suit === led) return;
+    if (!map[c.suit]) map[c.suit] = [];
+    map[c.suit].push(c);
+  });
+  var best = [];
+  Object.keys(map).forEach(function (s) {
+    if (map[s].length > best.length) best = map[s];
+  });
+  return best;
+}
+
+//Cards already played this trick, plus who is winning them right now.
+function readTable(l, seats, mySeat) {
+  var played = (l.table || []).map(function (t) {
+    var c = parsePlayed(t.src);
+    c.username = t.username;
+    return c;
+  });
+  var led = played.length ? played[0].suit : "";
+  var hukam = l.hukam || "";
+  var mindis = played.filter(function (c) {
+    return c.weight === 10;
+  }).length;
+  var winnerName = played.length ? trickWinner(l.table, hukam) : "";
+  var winSeat = seats.findIndex(function (p) {
+    return p.player === winnerName;
+  });
+  var winCard = null;
+  for (var i = played.length - 1; i >= 0; i--) {
+    if (played[i].username === winnerName) {
+      winCard = played[i];
+      break;
+    }
+  }
+  return {
+    played: played,
+    led: led,
+    mindis: mindis,
+    winCard: winCard,
+    winIsTrump: !!(winCard && hukam && winCard.suit === hukam),
+    partnerWinning: winSeat >= 0 && mySeat >= 0 && winSeat % 2 === mySeat % 2,
+    last: played.length === seats.length - 1,
+  };
+}
+
+function lowestThatBeats(cards, winCard, hukam, allowMindi) {
+  if (!winCard) return lowestCard(cards, allowMindi);
+  var beat = (cards || []).filter(function (c) {
+    if (!allowMindi && isMindiCard(c)) return false;
+    if (hukam && winCard.suit === hukam) return c.suit === hukam && c.weight >= winCard.weight;
+    if (hukam && c.suit === hukam && winCard.suit !== hukam) return true;
+    return c.suit === winCard.suit && c.weight >= winCard.weight;
+  });
+  beat.sort(byLow);
+  return beat[0] || null;
+}
+
+//Look at the table first, then pick: follow suit, beat the winning table card
+//when we should take the trick, duck under it otherwise, cut if a 10 is there.
+function pickBotCard(l, name, seats) {
   var hand = l.hands[name] || [];
-  var led = leadSuitOf(l);
-  var follow = led
+  if (!hand.length) return null;
+  var mySeat = seats.findIndex(function (p) {
+    return p.player === name;
+  });
+  var table = readTable(l, seats, mySeat);
+  var hukam = l.hukam || "";
+  var follow = table.led
     ? hand.filter(function (c) {
-        return c.suit === led;
+        return c.suit === table.led;
       })
     : [];
-  var pool = follow.length ? follow : hand.slice();
-  pool.sort(function (a, b) {
-    return a.weight - b.weight;
+  var trumps = hukam
+    ? hand.filter(function (c) {
+        return c.suit === hukam;
+      })
+    : [];
+  var side = hand.filter(function (c) {
+    return c.suit !== table.led && c.suit !== hukam;
   });
-  return pool[0] || null;
+  var take = table.mindis > 0 || table.last;
+
+  if (!table.led) {
+    var safeLead = hukam
+      ? hand.filter(function (c) {
+          return c.suit !== hukam;
+        })
+      : hand;
+    return lowestCard(safeLead, false) || lowestCard(hand, true);
+  }
+
+  if (follow.length) {
+    if (table.partnerWinning) {
+      if (table.last) return mindiIn(follow)[0] || lowestCard(follow, true);
+      return lowestCard(follow, false);
+    }
+    if (table.winIsTrump && table.led !== hukam) return lowestCard(follow, false);
+    var beat = lowestThatBeats(follow, table.winCard, hukam, take);
+    if (beat) return beat;
+    return lowestCard(follow, false);
+  }
+
+  if (!hukam) {
+    var cut = longestOffSuit(hand, table.led);
+    if (!cut.length) return lowestCard(hand, false);
+    if (table.partnerWinning) return lowestCard(cut, false);
+    if (take && mindiIn(cut).length) return mindiIn(cut)[0];
+    return lowestCard(cut, false);
+  }
+
+  if (table.partnerWinning) {
+    return lowestCard(side, false) || lowestCard(trumps, false) || lowestCard(hand, true);
+  }
+  if (trumps.length && take) {
+    var over = lowestThatBeats(trumps, table.winCard, hukam, take);
+    if (over) return over;
+  }
+  return lowestCard(side, false) || lowestCard(trumps, false) || lowestCard(hand, true);
 }
 
 function revealHiddenTrump(room) {
@@ -781,14 +913,14 @@ function playAsBot(room, name) {
   if (seat === -1) return;
   if (expectedSeat(l, seats) !== seat) return;
   var led = leadSuitOf(l);
-  var card = pickBotCard(l, name);
+  var card = pickBotCard(l, name, seats);
   if (!card) return;
   if (led && card.suit !== led) {
     if (!l.hukam) {
       var settings = rooms[room];
       if (modeOf(settings) === "hide" && l.hidden && !l.hidden.revealed) {
         revealHiddenTrump(room);
-        card = pickBotCard(l, name);
+        card = pickBotCard(l, name, seats);
         if (!card) return;
       } else {
         l.hukam = card.suit;
@@ -1034,6 +1166,55 @@ function winnerOf(score) {
   if (score.A.m !== score.B.m) return score.A.m > score.B.m ? 0 : 1;
   if (score.A.h !== score.B.h) return score.A.h > score.B.h ? 0 : 1;
   return -1;
+}
+
+function totalMindisOf(room) {
+  var settings = rooms[room];
+  return settings ? 4 * settings.decks : 0;
+}
+
+//All 10s have been taken and the teams are not level: stop, leftover cards do not matter.
+function mindisDecided(room) {
+  var l = live[room];
+  if (!l || !l.started) return false;
+  var total = totalMindisOf(room);
+  if (!total) return false;
+  if (l.score.A.m + l.score.B.m < total) return false;
+  return l.score.A.m !== l.score.B.m;
+}
+
+function endRunningGame(room) {
+  var l = liveState(room);
+  if (!l.started && !l.current) return;
+  if (l.current) {
+    var played = l.score.A.h + l.score.B.h > 0;
+    l.prev = { name: l.current.name, winner: played ? winnerOf(l.score) : -1 };
+    l.current = null;
+  }
+  stopWait(room);
+  if (l.trickTimer) {
+    clearTimeout(l.trickTimer);
+    l.trickTimer = null;
+  }
+  if (l.botTimer) {
+    clearTimeout(l.botTimer);
+    l.botTimer = null;
+  }
+  l.trick = [];
+  l.locked = false;
+  l.hands = {};
+  l.table = [];
+  l.turn = "";
+  l.pendingWinner = "";
+  l.trickSeq = 0;
+  l.hukam = "";
+  l.hidden = null;
+  l.perPlayer = 0;
+  l.mindiCollected = { S: 0, D: 0, C: 0, H: 0 };
+  l.started = false;
+  l.botOffer = null;
+  io.in(room).emit("clearEverything");
+  persistRooms();
 }
 
 //Looks at the top n cards of the shuffled pile (one per seat, in seat order, nothing is removed).
@@ -1416,6 +1597,7 @@ io.on("connection", (socket) => {
     l.score[team].m += Math.max(0, Math.min(parseInt(data.mindis, 10) || 0, 40));
     io.in(room).emit("teamScore", l.score);
     persistSoon();
+    if (mindisDecided(room)) endRunningGame(room);
   });
 
   socket.on("mindiHighlight", (data) => {
@@ -1431,36 +1613,7 @@ io.on("connection", (socket) => {
 
   socket.on("clearAll", () => {
     if (!isSeatedSocket(socket)) return;
-    var l = liveState(socket.roomCode);
-    //The game is over: remember who played first and which team won, for the next game
-    if (l.current) {
-      var played = l.score.A.h + l.score.B.h > 0;
-      l.prev = { name: l.current.name, winner: played ? winnerOf(l.score) : -1 };
-      l.current = null;
-    }
-    l.trick = [];
-    l.locked = false;
-    l.hands = {};
-    l.table = [];
-    l.turn = "";
-    l.pendingWinner = "";
-    l.trickSeq = 0;
-    if (l.trickTimer) {
-      clearTimeout(l.trickTimer);
-      l.trickTimer = null;
-    }
-    l.hukam = "";
-    l.hidden = null;
-    l.perPlayer = 0;
-    l.mindiCollected = { S: 0, D: 0, C: 0, H: 0 };
-    l.started = false;
-    l.botOffer = null;
-    if (l.botTimer) {
-      clearTimeout(l.botTimer);
-      l.botTimer = null;
-    }
-    io.in(socket.roomCode).emit("clearEverything");
-    persistRooms();
+    endRunningGame(socket.roomCode);
   });
 
   socket.on("myScore", (data) => {
