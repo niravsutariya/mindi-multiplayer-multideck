@@ -271,6 +271,41 @@ function isSeatedSocket(socket) {
   );
 }
 
+function canSitNewPlayer(code) {
+  var room = rooms[code];
+  var l = live[code];
+  if (!room) return false;
+  if (l && l.started) return false;
+  return seatedOf(code).length < room.maxPlayers;
+}
+
+function seatNewPlayer(socket, code, name) {
+  var room = rooms[code];
+  var seated = seatedOf(code);
+  var liveJoin = liveState(code);
+  socket.join(code);
+  socket.watching = false;
+  socket.name = name;
+  socket.roomCode = code;
+  socket.emit("nameAccepted", name, { watching: false });
+  if (!seated.length) liveJoin.adminName = name;
+  socket.emit("adminStatus", liveJoin.adminName === name);
+  socket.emit("teamScore", liveJoin.score);
+  playerName.push({
+    player: name,
+    roomCode: code,
+    socketId: socket.id,
+    away: false,
+    awayUntil: 0,
+    bot: false,
+    offered: false,
+  });
+  persistRooms();
+  io.in(code).emit("player", playersOf(code));
+  emitWatchers(code);
+  if (connectedOf(code).length === room.maxPlayers) beginCountdown(code);
+}
+
 function joinAsWatcher(socket, code, name) {
   var watchers = watchersOf(code);
   var existingW = watchers.find(function (w) {
@@ -1185,34 +1220,24 @@ io.on("connection", (socket) => {
     var existingWatch = watchersOf(code).find(function (w) {
       return String(w.name).toLowerCase() === msg.name.toLowerCase();
     });
-    //Only the empty-room first joiner sits by themselves. Everyone else watches
-    //until the owner seats them. A seated player name still returns to that seat.
-    if (existingWatch || seated.length > 0) {
-      joinAsWatcher(socket, code, existingWatch ? existingWatch.name : msg.name);
+    //Empty seats sit as players. Only a full room (or a game already running) watches.
+    if (existingWatch) {
+      if (canSitNewPlayer(code)) {
+        var wIndex = audience.findIndex(function (w) {
+          return w.socketId === existingWatch.socketId;
+        });
+        if (wIndex !== -1) audience.splice(wIndex, 1);
+        seatNewPlayer(socket, code, existingWatch.name);
+        return;
+      }
+      joinAsWatcher(socket, code, existingWatch.name);
       return;
     }
-    socket.join(code);
-    socket.watching = false;
-    socket.emit("nameAccepted", msg.name, { watching: false });
-    var liveJoin = liveState(code);
-    if (!seated.length) liveJoin.adminName = msg.name;
-    socket.emit("adminStatus", liveJoin.adminName === msg.name);
-    socket.emit("teamScore", liveJoin.score);
-    socket.name = msg.name;
-    socket.roomCode = code;
-    playerName.push({
-      player: msg.name,
-      roomCode: code,
-      socketId: socket.id,
-      away: false,
-      awayUntil: 0,
-      bot: false,
-      offered: false,
-    });
-    persistRooms();
-    io.in(code).emit("player", playersOf(code));
-    emitWatchers(code);
-    if (connectedOf(code).length === room.maxPlayers) beginCountdown(code);
+    if (canSitNewPlayer(code)) {
+      seatNewPlayer(socket, code, msg.name);
+      return;
+    }
+    joinAsWatcher(socket, code, msg.name);
   });
 
   //Owner moves someone from the audience into an empty seat. Never during a running game.
@@ -1487,9 +1512,12 @@ function restoreSavedState() {
   Object.keys(rooms).forEach(function (code) {
     var saved = rooms[code];
     if (!saved) return;
+    var started = !!(saved.started || (saved.live && saved.live.started));
     (saved.players || []).forEach(function (p) {
       if (!p || !p.player) return;
       var bot = !!p.bot;
+      //Lobby seats are not restored: the next joiners sit themselves until the room is full.
+      if (!started && !bot) return;
       playerName.push({
         player: p.player,
         roomCode: code,
