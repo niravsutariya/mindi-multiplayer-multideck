@@ -56,6 +56,25 @@ function saveRooms() {
   }
 }
 
+function cloneState(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+var persistTimer = null;
+
+function persistSoon() {
+  if (persistTimer) return;
+  persistTimer = setTimeout(function () {
+    persistTimer = null;
+    persistRooms();
+  }, 250);
+}
+
+function persistRooms() {
+  Object.keys(rooms).forEach(captureRoom);
+  saveRooms();
+}
+
 function purgeExpiredRooms() {
   var now = Date.now();
   var changed = false;
@@ -102,6 +121,8 @@ function liveState(room) {
       mindiCollected: { S: 0, D: 0, C: 0, H: 0 },
       adminName: null,
       waitTick: null,
+      botTimer: null,
+      botOffer: null,
     };
   return live[room];
 }
@@ -134,6 +155,12 @@ function awayOf(room) {
   });
 }
 
+function humansOf(room) {
+  return seatedOf(room).filter(function (p) {
+    return !p.bot && !p.away;
+  });
+}
+
 function socketsIn(room) {
   return connectedOf(room).map(function (p) {
     return p.socketId;
@@ -144,6 +171,61 @@ function watchersOf(room) {
   return audience.filter(function (w) {
     return w.roomCode == room;
   });
+}
+
+function captureRoom(code) {
+  var settings = rooms[code];
+  if (!settings) return;
+  var seated = seatedOf(code);
+  settings.players = seated.map(function (p) {
+    return {
+      player: p.player,
+      bot: !!p.bot,
+      away: !!p.away,
+      offered: !!p.offered,
+    };
+  });
+  settings.watchers = watchersOf(code).map(function (w) {
+    return w.name;
+  });
+  var l = live[code];
+  if (!l) {
+    settings.started = false;
+    if (!settings.score) settings.score = newScore();
+    settings.live = null;
+    return;
+  }
+  settings.started = !!l.started;
+  settings.adminName = l.adminName || null;
+  settings.score = cloneState(l.score || newScore());
+  settings.live = cloneState({
+    started: !!l.started,
+    adminName: l.adminName || null,
+    score: l.score || newScore(),
+    hands: l.hands || {},
+    table: l.table || [],
+    turn: l.turn || "",
+    hukam: l.hukam || "",
+    hidden: l.hidden
+      ? {
+          suit: l.hidden.suit,
+          card: l.hidden.card,
+          holderName: l.hidden.holderName || "",
+          revealed: !!l.hidden.revealed,
+        }
+      : null,
+    current: l.current || null,
+    prev: l.prev || null,
+    trick: l.trick || [],
+    trickStart: l.trickStart || 0,
+    locked: !!l.locked,
+    pendingWinner: l.pendingWinner || "",
+    trickSeq: l.trickSeq || 0,
+    perPlayer: l.perPlayer || 0,
+    mindiCollected: l.mindiCollected || { S: 0, D: 0, C: 0, H: 0 },
+    botOffer: l.botOffer || null,
+  });
+  if (seated.length || l.started) settings.lastUsed = Date.now();
 }
 
 function emitWatchers(room) {
@@ -221,6 +303,7 @@ function joinAsWatcher(socket, code, name) {
     snap.watching = true;
     socket.emit("resume", snap);
   }
+  persistSoon();
 }
 
 //A saved room can be opened when it is not full, or when a seated player is away and may rejoin
@@ -242,8 +325,14 @@ function stopWait(room) {
   }
 }
 
+function waitingAway(room) {
+  return awayOf(room).filter(function (p) {
+    return !p.offered;
+  });
+}
+
 function waitLeft(room) {
-  var aways = awayOf(room);
+  var aways = waitingAway(room);
   if (!aways.length) return 0;
   var until = Math.min.apply(
     null,
@@ -254,8 +343,21 @@ function waitLeft(room) {
   return Math.max(0, Math.ceil((until - Date.now()) / 1000));
 }
 
+function syncBotOffer(room) {
+  var l = liveState(room);
+  if (!l.botOffer) return;
+  l.botOffer.names = (l.botOffer.names || []).filter(function (n) {
+    var p = seatedOf(room).find(function (s) {
+      return s.player === n;
+    });
+    return p && p.away;
+  });
+  if (!l.botOffer.names.length) l.botOffer = null;
+}
+
 function broadcastWait(room) {
   var aways = awayOf(room);
+  var l = liveState(room);
   if (!aways.length) {
     io.in(room).emit("reconnectWait", null);
     return;
@@ -265,16 +367,28 @@ function broadcastWait(room) {
       return p.player;
     }),
     left: waitLeft(room),
+    botOffer: !!(l.botOffer && l.botOffer.names && l.botOffer.names.length),
   });
 }
 
 function beginWait(room) {
   stopWait(room);
+  syncBotOffer(room);
   if (!awayOf(room).length) {
     io.in(room).emit("reconnectWait", null);
     var l = liveState(room);
     if (l.started && l.turn) io.in(room).emit("msg", l.turn, true);
+    maybePlayBots(room);
     return;
+  }
+  if (!waitingAway(room).length) {
+    broadcastWait(room);
+    return;
+  }
+  var waiting = liveState(room);
+  if (waiting.botTimer) {
+    clearTimeout(waiting.botTimer);
+    waiting.botTimer = null;
   }
   broadcastWait(room);
   liveState(room).waitTick = setInterval(function () {
@@ -282,9 +396,14 @@ function beginWait(room) {
       beginWait(room);
       return;
     }
+    if (!waitingAway(room).length) {
+      stopWait(room);
+      broadcastWait(room);
+      return;
+    }
     if (waitLeft(room) <= 0) {
       stopWait(room);
-      abandonGame(room);
+      offerBotsOrAbandon(room);
       return;
     }
     broadcastWait(room);
@@ -310,18 +429,29 @@ function resetLiveBoard(room) {
   l.perPlayer = 0;
   l.mindiCollected = { S: 0, D: 0, C: 0, H: 0 };
   l.current = null;
+  l.botOffer = null;
+  if (l.botTimer) {
+    clearTimeout(l.botTimer);
+    l.botTimer = null;
+  }
 }
 
 function abandonGame(room) {
   playerName = playerName.filter(function (p) {
     return !(p.roomCode === room && p.away);
   });
+  if (!humansOf(room).length) {
+    playerName = playerName.filter(function (p) {
+      return !(p.roomCode === room && p.bot);
+    });
+  }
   stopWait(room);
   resetLiveBoard(room);
   ensureAdmin(room);
   io.in(room).emit("player", seatedOf(room));
   io.in(room).emit("reconnectWait", null);
   io.in(room).emit("clearEverything");
+  persistRooms();
 }
 
 function ensureAdmin(room) {
@@ -332,11 +462,11 @@ function ensureAdmin(room) {
     return;
   }
   var stillHere = seated.some(function (p) {
-    return p.player === l.adminName && !p.away;
+    return p.player === l.adminName && !p.away && !p.bot;
   });
   if (stillHere) return;
   var next = seated.find(function (p) {
-    return !p.away;
+    return !p.away && !p.bot;
   });
   l.adminName = next ? next.player : null;
   if (next) io.to(next.socketId).emit("adminStatus", true);
@@ -415,6 +545,240 @@ function finishTrick(room, seq) {
     io.in(room).emit("msg", l.turn, true);
   }
   io.in(room).emit("clearBoard");
+  persistSoon();
+  maybePlayBots(room);
+}
+
+var BOT_NAMES = [
+  "Bot Mira", "Bot Kabir", "Bot Anaya", "Bot Rohan", "Bot Zara", "Bot Dev",
+  "Bot Kiara", "Bot Arjun", "Bot Neel", "Bot Diya", "Bot Veer", "Bot Sara",
+];
+
+function takenNames(room) {
+  return seatedOf(room).map(function (p) {
+    return p.player.toLowerCase();
+  });
+}
+
+function uniqueBotName(room) {
+  var taken = takenNames(room);
+  for (var i = 0; i < BOT_NAMES.length; i++) {
+    if (taken.indexOf(BOT_NAMES[i].toLowerCase()) === -1) return BOT_NAMES[i];
+  }
+  var n = 2;
+  while (taken.indexOf("bot " + n) !== -1) n++;
+  return "Bot " + n;
+}
+
+function renameSeat(room, from, to) {
+  var l = liveState(room);
+  if (l.hands[from]) {
+    l.hands[to] = l.hands[from];
+    delete l.hands[from];
+  }
+  if (l.turn === from) l.turn = to;
+  if (l.pendingWinner === from) l.pendingWinner = to;
+  if (l.current && l.current.name === from) l.current.name = to;
+  if (l.hidden && l.hidden.holderName === from) l.hidden.holderName = to;
+  l.trick = (l.trick || []).map(function (n) {
+    return n === from ? to : n;
+  });
+  (l.table || []).forEach(function (c) {
+    if (c.username === from) c.username = to;
+  });
+}
+
+function fillSeatWithBot(room, human) {
+  var oldId = human.socketId;
+  var oldName = human.player;
+  var newName = uniqueBotName(room);
+  renameSeat(room, oldName, newName);
+  human.player = newName;
+  human.bot = true;
+  human.away = false;
+  human.awayUntil = 0;
+  human.offered = false;
+  human.socketId = "bot:" + newName;
+  var l = liveState(room);
+  if (l.hidden && (l.hidden.holderName === newName || l.hidden.socketId === oldId)) {
+    l.hidden.socketId = human.socketId;
+  }
+}
+
+function offerBotsOrAbandon(room) {
+  var l = liveState(room);
+  var expired = awayOf(room).filter(function (p) {
+    return !p.offered && (p.awayUntil || 0) <= Date.now();
+  });
+  if (!expired.length) {
+    beginWait(room);
+    return;
+  }
+  if (!humansOf(room).length) {
+    abandonGame(room);
+    return;
+  }
+  ensureAdmin(room);
+  expired.forEach(function (p) {
+    p.offered = true;
+  });
+  l.botOffer = {
+    names: awayOf(room)
+      .filter(function (p) {
+        return p.offered;
+      })
+      .map(function (p) {
+        return p.player;
+      }),
+  };
+  var admin = seatedOf(room).find(function (p) {
+    return p.player === l.adminName && !p.away && !p.bot;
+  });
+  if (!admin) {
+    abandonGame(room);
+    return;
+  }
+  broadcastWait(room);
+  io.to(admin.socketId).emit("botOffer", { names: l.botOffer.names });
+  persistSoon();
+  beginWait(room);
+}
+
+function emitResumeAll(room) {
+  seatedOf(room).forEach(function (p) {
+    if (p.bot || p.away) return;
+    var sock = socketById(p.socketId);
+    if (sock) sock.emit("resume", gameSnapshot(room, p.player));
+  });
+  watchersOf(room).forEach(function (w) {
+    var sock = socketById(w.socketId);
+    if (!sock) return;
+    var snap = gameSnapshot(room, "");
+    snap.admin = false;
+    snap.hiddenHeld = false;
+    snap.watching = true;
+    sock.emit("resume", snap);
+  });
+}
+
+function leadSuitOf(l) {
+  if (!l.table || !l.table.length) return "";
+  return parsePlayed(l.table[0].src).suit;
+}
+
+function pickBotCard(l, name) {
+  var hand = l.hands[name] || [];
+  var led = leadSuitOf(l);
+  var follow = led
+    ? hand.filter(function (c) {
+        return c.suit === led;
+      })
+    : [];
+  var pool = follow.length ? follow : hand.slice();
+  pool.sort(function (a, b) {
+    return a.weight - b.weight;
+  });
+  return pool[0] || null;
+}
+
+function revealHiddenTrump(room) {
+  var l = liveState(room);
+  if (!l.hidden || l.hidden.revealed) return;
+  l.hidden.revealed = true;
+  var holderName = l.hidden.holderName || "";
+  var holder = playerName.find(function (p) {
+    return p.socketId === l.hidden.socketId;
+  });
+  if (!holderName && holder) holderName = holder.player;
+  l.hukam = l.hidden.suit;
+  if (holderName && l.hands[holderName]) l.hands[holderName].push(l.hidden.card);
+  io.in(room).emit("hiddenReveal", {
+    name: l.hidden.card.name,
+    suit: l.hidden.suit,
+    holder: holderName,
+  });
+  io.in(room).emit("hukamShow", l.hidden.suit);
+  if (l.hidden.socketId) io.to(l.hidden.socketId).emit("hukamReturn", l.hidden.card);
+  persistSoon();
+}
+
+function applyPlayedCard(room, seat, src) {
+  var l = liveState(room);
+  var seats = seatedOf(room);
+  var pname = seats[seat].player;
+  if (!l.trick.length) l.trickStart = seat;
+  l.trick.push(pname);
+  l.table.push({ username: pname, src: "/images/cards/" + cardFile(src) });
+  var complete = l.trick.length >= seats.length;
+  if (complete) {
+    l.trickSeq = (l.trickSeq || 0) + 1;
+    l.pendingWinner = trickWinner(l.table, l.hukam);
+    l.trick = [];
+    l.locked = true;
+    l.turn = "";
+  }
+  io.in(room).emit("cardMsg", {
+    username: pname,
+    data: src,
+    maxCount: seats.length,
+    trickSeq: complete ? l.trickSeq : 0,
+  });
+  if (complete) {
+    if (l.trickTimer) clearTimeout(l.trickTimer);
+    var seq = l.trickSeq;
+    l.trickTimer = setTimeout(function () {
+      finishTrick(room, seq);
+    }, 2000);
+  } else {
+    l.turn = seats[(l.trickStart + l.trick.length) % seats.length].player;
+    io.in(room).emit("msg", l.turn, false);
+  }
+  persistSoon();
+}
+
+function playAsBot(room, name) {
+  var l = liveState(room);
+  if (!l.started || l.locked || awayOf(room).length) return;
+  var seats = seatedOf(room);
+  var seat = seats.findIndex(function (p) {
+    return p.player === name && p.bot;
+  });
+  if (seat === -1) return;
+  if (expectedSeat(l, seats) !== seat) return;
+  var led = leadSuitOf(l);
+  var card = pickBotCard(l, name);
+  if (!card) return;
+  if (led && card.suit !== led) {
+    if (!l.hukam) {
+      var settings = rooms[room];
+      if (modeOf(settings) === "hide" && l.hidden && !l.hidden.revealed) {
+        revealHiddenTrump(room);
+        card = pickBotCard(l, name);
+        if (!card) return;
+      } else {
+        l.hukam = card.suit;
+        io.in(room).emit("hukamShow", card.suit);
+      }
+    }
+  }
+  if (!takeFromHand(l, name, card.name)) return;
+  applyPlayedCard(room, seat, "/images/cards/" + card.name);
+  maybePlayBots(room);
+}
+
+function maybePlayBots(room) {
+  var l = liveState(room);
+  if (!l.started || l.locked || awayOf(room).length) return;
+  var seats = seatedOf(room);
+  var expected = expectedSeat(l, seats);
+  if (expected < 0) return;
+  var p = seats[expected];
+  if (!p || !p.bot) return;
+  if (l.botTimer) clearTimeout(l.botTimer);
+  l.botTimer = setTimeout(function () {
+    l.botTimer = null;
+    playAsBot(room, p.player);
+  }, 900);
 }
 
 function gameSnapshot(room, name) {
@@ -435,6 +799,7 @@ function gameSnapshot(room, name) {
     names: names,
     away: seated.filter(function (p) { return p.away; }).map(function (p) { return p.player; }),
     waitLeft: waitLeft(room),
+    botOffer: !!(l.botOffer && l.botOffer.names && l.botOffer.names.length),
     hand: l.hands[name] || [],
     perPlayer: l.perPlayer || 0,
     table: l.table || [],
@@ -449,6 +814,11 @@ function gameSnapshot(room, name) {
     trickSeq: l.trickSeq || 0,
     handLeft: handLeft,
     started: !!l.started,
+    bots: seated.filter(function (p) {
+      return p.bot;
+    }).map(function (p) {
+      return p.player;
+    }),
   };
 }
 
@@ -533,8 +903,14 @@ app.post("/joingame", (req, res) => {
     mode: mode,
     createdAt: Date.now(),
     lastUsed: Date.now(),
+    players: [],
+    watchers: [],
+    adminName: null,
+    started: false,
+    score: newScore(),
+    live: null,
   };
-  saveRooms();
+  persistRooms();
   res.redirect("/" + room);
 });
 
@@ -651,6 +1027,7 @@ function startGame(room) {
   var seated = seatedOf(room);
   if (!settings || seated.length !== settings.maxPlayers) return false;
   if (seated.some(function (p) { return p.away; })) return false;
+  if (!humansOf(room).length) return false;
   var sockets = seated.map(function (p) { return p.socketId; });
 
   var l = liveState(room);
@@ -751,6 +1128,8 @@ function startGame(room) {
     var from = playerName.find((p) => p.socketId === l.hidden.socketId);
     io.in(room).emit("hukamHidden", from ? from.player : "");
   }
+  maybePlayBots(room);
+  persistRooms();
   return true;
 }
 
@@ -775,7 +1154,13 @@ io.on("connection", (socket) => {
       return String(p.player).toLowerCase() === msg.name.toLowerCase();
     });
     //Same player name: sit in that seat again (refresh, reconnect, or the away window).
+    //A bot seat stays a bot — that name is not a real player coming back.
+    if (existing && existing.bot) {
+      joinAsWatcher(socket, code, msg.name);
+      return;
+    }
     if (existing) {
+      existing.offered = false;
       releaseSocket(existing.socketId, socket.id);
       existing.away = false;
       existing.awayUntil = 0;
@@ -793,7 +1178,8 @@ io.on("connection", (socket) => {
       io.in(code).emit("player", seatedOf(code));
       emitWatchers(code);
       if (liveNow.started) socket.emit("resume", gameSnapshot(code, existing.player));
-      beginWait(code);
+      persistSoon();
+      if (liveNow.started) beginWait(code);
       return;
     }
     var existingWatch = watchersOf(code).find(function (w) {
@@ -820,9 +1206,10 @@ io.on("connection", (socket) => {
       socketId: socket.id,
       away: false,
       awayUntil: 0,
+      bot: false,
+      offered: false,
     });
-    room.lastUsed = Date.now();
-    saveRooms();
+    persistRooms();
     io.in(code).emit("player", playersOf(code));
     emitWatchers(code);
     if (connectedOf(code).length === room.maxPlayers) beginCountdown(code);
@@ -852,6 +1239,8 @@ io.on("connection", (socket) => {
       socketId: w.socketId,
       away: false,
       awayUntil: 0,
+      bot: false,
+      offered: false,
     });
     var seatedSock = socketById(w.socketId);
     if (seatedSock) {
@@ -864,6 +1253,7 @@ io.on("connection", (socket) => {
     }
     io.in(room).emit("player", seatedOf(room));
     emitWatchers(room);
+    persistSoon();
     if (connectedOf(room).length === settings.maxPlayers) beginCountdown(room);
   });
 
@@ -911,34 +1301,9 @@ io.on("connection", (socket) => {
       return;
     }
 
-    if (!l.trick.length) l.trickStart = seat;
-    l.trick.push(pname);
-    l.table.push({ username: pname, src: "/images/cards/" + cardFile(data) });
-    var complete = l.trick.length >= seats.length;
-    if (complete) {
-      l.trickSeq = (l.trickSeq || 0) + 1;
-      l.pendingWinner = trickWinner(l.table, l.hukam);
-      l.trick = [];
-      l.locked = true;
-      l.turn = "";
-    }
-    io.in(room).emit("cardMsg", {
-      username: pname,
-      data: data,
-      maxCount: seats.length,
-      trickSeq: complete ? l.trickSeq : 0,
-    });
-    //Hand is complete: no more cards until the table is cleared. Winner leads the next one.
-    if (complete) {
-      if (l.trickTimer) clearTimeout(l.trickTimer);
-      var seq = l.trickSeq;
-      l.trickTimer = setTimeout(function () {
-        finishTrick(room, seq);
-      }, 2000);
-    } else {
-      l.turn = seats[(l.trickStart + l.trick.length) % seats.length].player;
-      io.in(room).emit("msg", l.turn, false);
-    }
+    applyPlayedCard(room, seat, data);
+    persistSoon();
+    maybePlayBots(room);
   });
 
   socket.on("clear", (seq) => {
@@ -957,29 +1322,43 @@ io.on("connection", (socket) => {
     if (!isSeatedSocket(socket)) return;
     liveState(socket.roomCode).hukam = data;
     io.in(socket.roomCode).emit("hukamShow", data);
+    persistSoon();
   });
 
   //Hide: someone can't follow suit (or it's the last hand) so the trump is revealed
   //and the face-down card goes back to the hand it was taken from
   socket.on("revealTrump", () => {
     if (!isSeatedSocket(socket)) return;
+    revealHiddenTrump(socket.roomCode);
+  });
+
+  //Owner said yes/no to seating a bot after the reconnect wait ran out
+  socket.on("botOfferReply", (accept) => {
+    if (!isSeatedSocket(socket)) return;
     var room = socket.roomCode;
     var l = liveState(room);
-    if (!l.hidden || l.hidden.revealed) return;
-    l.hidden.revealed = true;
-    //everyone sees the hidden card fly out of the Hukam box before the suit is shown
-    var holderName = l.hidden.holderName || "";
-    var holder = playerName.find((p) => p.socketId === l.hidden.socketId);
-    if (!holderName && holder) holderName = holder.player;
-    l.hukam = l.hidden.suit;
-    if (holderName && l.hands[holderName]) l.hands[holderName].push(l.hidden.card);
-    io.in(room).emit("hiddenReveal", {
-      name: l.hidden.card.name,
-      suit: l.hidden.suit,
-      holder: holderName,
+    if (!l.botOffer || l.adminName !== socket.name) return;
+    var names = (l.botOffer.names || []).slice();
+    l.botOffer = null;
+    if (!accept) {
+      abandonGame(room);
+      return;
+    }
+    if (!humansOf(room).length) {
+      abandonGame(room);
+      return;
+    }
+    names.forEach(function (oldName) {
+      var p = seatedOf(room).find(function (s) {
+        return s.player === oldName && s.away && !s.bot;
+      });
+      if (p) fillSeatWithBot(room, p);
     });
-    io.in(room).emit("hukamShow", l.hidden.suit);
-    if (l.hidden.socketId) io.to(l.hidden.socketId).emit("hukamReturn", l.hidden.card);
+    ensureAdmin(room);
+    io.in(room).emit("player", seatedOf(room));
+    if (l.started) emitResumeAll(room);
+    persistRooms();
+    beginWait(room);
   });
 
   //The owner's screen works out who won each hand; the score is kept per team here
@@ -992,6 +1371,7 @@ io.on("connection", (socket) => {
     l.score[team].h += 1;
     l.score[team].m += Math.max(0, Math.min(parseInt(data.mindis, 10) || 0, 40));
     io.in(room).emit("teamScore", l.score);
+    persistSoon();
   });
 
   socket.on("mindiHighlight", (data) => {
@@ -1002,6 +1382,7 @@ io.on("connection", (socket) => {
       l.mindiCollected[suit] += 1;
     });
     io.in(socket.roomCode).emit("mindiAccepted", data);
+    persistSoon();
   });
 
   socket.on("clearAll", () => {
@@ -1029,7 +1410,13 @@ io.on("connection", (socket) => {
     l.perPlayer = 0;
     l.mindiCollected = { S: 0, D: 0, C: 0, H: 0 };
     l.started = false;
+    l.botOffer = null;
+    if (l.botTimer) {
+      clearTimeout(l.botTimer);
+      l.botTimer = null;
+    }
     io.in(socket.roomCode).emit("clearEverything");
+    persistRooms();
   });
 
   socket.on("myScore", (data) => {
@@ -1055,10 +1442,12 @@ io.on("connection", (socket) => {
     if (watchIndex !== -1) {
       audience.splice(watchIndex, 1);
       emitWatchers(room);
+      persistSoon();
       return;
     }
     var index = playerName.findIndex((p) => p.socketId == socket.id);
     if (index === -1) return;
+    if (playerName[index].bot) return;
     var l = liveState(room);
 
     //Before the game starts a leaving player just frees their seat
@@ -1067,6 +1456,7 @@ io.on("connection", (socket) => {
       cancelCountdown(room);
       ensureAdmin(room);
       io.in(room).emit("player", playersOf(room));
+      persistSoon();
       return;
     }
 
@@ -1075,6 +1465,7 @@ io.on("connection", (socket) => {
     p.away = true;
     p.awayUntil = Date.now() + RECONNECT_SECONDS * 1000;
     io.in(room).emit("player", playersOf(room));
+    persistSoon();
     beginWait(room);
   });
 });
@@ -1092,9 +1483,92 @@ function shuffle(array) {
   }
 }
 
+function restoreSavedState() {
+  Object.keys(rooms).forEach(function (code) {
+    var saved = rooms[code];
+    if (!saved) return;
+    (saved.players || []).forEach(function (p) {
+      if (!p || !p.player) return;
+      var bot = !!p.bot;
+      playerName.push({
+        player: p.player,
+        roomCode: code,
+        socketId: bot ? "bot:" + p.player : "saved:" + code + ":" + p.player,
+        away: !bot,
+        awayUntil: bot ? 0 : Date.now() + RECONNECT_SECONDS * 1000,
+        bot: bot,
+        offered: false,
+      });
+    });
+    if (!saved.live && !saved.score && !saved.adminName) return;
+    var l = liveState(code);
+    if (saved.adminName) l.adminName = saved.adminName;
+    if (saved.score) l.score = cloneState(saved.score);
+    var blob = saved.live;
+    if (!blob) return;
+    l.started = !!blob.started;
+    l.adminName = blob.adminName || l.adminName;
+    l.score = cloneState(blob.score || l.score || newScore());
+    l.hands = cloneState(blob.hands || {});
+    l.table = cloneState(blob.table || []);
+    l.turn = blob.turn || "";
+    l.hukam = blob.hukam || "";
+    l.current = blob.current || null;
+    l.prev = blob.prev || null;
+    l.trick = blob.trick || [];
+    l.trickStart = blob.trickStart || 0;
+    l.locked = !!blob.locked;
+    l.pendingWinner = blob.pendingWinner || "";
+    l.trickSeq = blob.trickSeq || 0;
+    l.perPlayer = blob.perPlayer || 0;
+    l.mindiCollected = cloneState(blob.mindiCollected || { S: 0, D: 0, C: 0, H: 0 });
+    l.botOffer = null;
+    if (blob.hidden) {
+      l.hidden = {
+        suit: blob.hidden.suit,
+        card: blob.hidden.card,
+        holderName: blob.hidden.holderName || "",
+        revealed: !!blob.hidden.revealed,
+        socketId: "",
+      };
+      var holder = seatedOf(code).find(function (s) {
+        return s.player === l.hidden.holderName;
+      });
+      if (holder) l.hidden.socketId = holder.socketId;
+    }
+  });
+}
+
+function resumePersistedRooms() {
+  Object.keys(rooms).forEach(function (code) {
+    var l = live[code];
+    if (!l || !l.started) return;
+    if (l.locked) {
+      var seq = l.trickSeq;
+      if (l.trickTimer) clearTimeout(l.trickTimer);
+      l.trickTimer = setTimeout(function () {
+        finishTrick(code, seq);
+      }, 2000);
+    }
+    beginWait(code);
+  });
+}
+
+function flushAndExit() {
+  try {
+    persistRooms();
+  } catch (e) {}
+  process.exit(0);
+}
+
+restoreSavedState();
+process.on("SIGINT", flushAndExit);
+process.on("SIGTERM", flushAndExit);
+
 //Server Start
 let PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
+  resumePersistedRooms();
   console.log(
     `Server is running in ${process.env.NODE_ENV} mode on port ${PORT}...`,
   );

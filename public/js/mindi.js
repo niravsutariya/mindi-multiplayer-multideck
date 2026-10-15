@@ -32,10 +32,21 @@ function teamNames(team){
   return playerNames.filter(function(_,k){ return k%2==team; }).join(', ');
 }
 
+function setBotNames(names){
+  botNames = {};
+  (names || []).forEach(function(n){ botNames[n] = true; });
+}
+
+function isBotName(name){
+  return !!botNames[name];
+}
+
 //Glabal Variables
 var turn,username,myrank,count = 0,totalCards=0,cardsCount = 0,unique = 0,expectedCards,hukam='',currentMax={},mindisuit=[],lastTrickSeq=0;
 var player1,player2,mindi=false;
 var playerNames = [];
+var botNames = {};
+var botOfferOpen = false;
 var counterSuit = [];
 var handDealt = false;   //true once all my cards have arrived
 var lastPlay = null;   //the card I just played, so it can be given back if the server refuses it
@@ -161,6 +172,7 @@ socket.on('countdownCancel',hideCountdown);
 //Whenever new player is added
 socket.on('player',playerList =>{
   playerNames = [];
+  botNames = {};
   var roomPlayers = playerList.filter(function(p){ return p.roomCode == roomCode; });
   if(isAdmin){
     //Game can start only when the room is full
@@ -183,6 +195,10 @@ socket.on('player',playerList =>{
       node.appendChild(document.createTextNode(playerList[i].player));
       node.className = team==0 ? 'teamA' : 'teamB';
       if (playerList[i].away) node.classList.add('away');
+      if (playerList[i].bot) {
+        botNames[playerList[i].player] = true;
+        node.classList.add('bot');
+      }
       node.setAttribute("id",playerList[i].player);
       lists[team].appendChild(node);
     }
@@ -1140,13 +1156,14 @@ function layoutSeats(){
     document.getElementById('player'+j).textContent = playerNames[i];
     seat.style.visibility = 'visible';
     seat.className = 'seat ' + (i%2==0 ? 'teamA' : 'teamB');
+    if (isBotName(playerNames[i])) seat.classList.add('bot');
     if (turn && playerNames[i] == turn) seat.classList.add('turn');
     i = (++i) % playerNames.length;
   }
   layoutPlayed();
   for (var s = playerNames.length + 1; s <= maxPlayers; ++s) {
     document.getElementById('player'+s+'detail').style.visibility = 'hidden';
-    document.getElementById('player'+s+'detail').classList.remove('turn', 'away');
+    document.getElementById('player'+s+'detail').classList.remove('turn', 'away', 'bot');
     document.getElementById('player'+s).textContent = 'Player '+s;
   }
 }
@@ -1219,7 +1236,11 @@ function showReconnectWait(info){
   paused = true;
   updatePlayable();
   var who = (info.names || []).map(escapeHtml).join(', ');
-  countdownBox.innerHTML = 'Waiting for <b>'+who+'</b> to reconnect<br><b>'+info.left+'</b><br><small>Same game and turn if they are back within '+reconnectSeconds+'s</small>';
+  if (info.botOffer) {
+    countdownBox.innerHTML = 'Waiting for the owner to add a bot for <b>'+who+'</b><br><small>The game continues in the same seats if a bot is added</small>';
+  } else {
+    countdownBox.innerHTML = 'Waiting for <b>'+who+'</b> to reconnect<br><b>'+info.left+'</b><br><small>Same game and turn if they are back within '+reconnectSeconds+'s</small>';
+  }
   countdownBox.style.display = 'block';
 }
 
@@ -1228,15 +1249,34 @@ socket.on('reconnectWait', function(info){
     paused = false;
     hideCountdown();
     updatePlayable();
+    if (botOfferOpen && window.Swal) Swal.close();
     return;
   }
   showReconnectWait(info);
+});
+
+socket.on('botOffer', function(info){
+  if (!isAdmin || watching) return;
+  botOfferOpen = true;
+  Swal.fire({
+    title: 'Add a bot?',
+    html: '<p style="margin:0"><b>'+escapeHtml((info.names || []).join(', '))+'</b> did not reconnect. Seat a bot so the game can continue?</p>',
+    showCancelButton: true,
+    confirmButtonText: 'Add bot',
+    cancelButtonText: 'End game',
+    allowOutsideClick: false,
+    allowEscapeKey: false,
+  }).then(function(res){
+    botOfferOpen = false;
+    socket.emit('botOfferReply', !!res.value);
+  });
 });
 
 socket.on('resume', function(snap){
   if (!snap || !snap.started) return;
   if (snap.watching) setWatching(true);
   playerNames = snap.names || [];
+  setBotNames(snap.bots);
   myrank = watching ? -1 : playerNames.indexOf(username);
   applyAdmin(snap.admin);
   hideCountdown();
@@ -1314,5 +1354,5 @@ socket.on('resume', function(snap){
     return { player: n, away: (snap.away || []).indexOf(n) !== -1 };
   }));
   updatePlayable();
-  if (paused && snap.waitLeft) showReconnectWait({ names: snap.away, left: snap.waitLeft });
+  if (paused) showReconnectWait({ names: snap.away, left: snap.waitLeft || 0, botOffer: snap.botOffer });
 });

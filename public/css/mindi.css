@@ -439,6 +439,14 @@ button.chip {
   font-style: italic;
 }
 
+.plist li.bot {
+  color: #5fd4ea;
+}
+
+:root[data-theme="light"] .plist li.bot {
+  color: #0a7a8c;
+}
+
 .plist li.watcher-row {
   display: flex;
   align-items: center;
@@ -717,6 +725,20 @@ button.chip {
   content: " (away)";
   font-weight: 500;
   font-size: 11px;
+}
+
+.seat.bot h6 {
+  color: #7ee0ff;
+}
+
+.seat.bot h6::after {
+  content: " (bot)";
+  font-weight: 500;
+  font-size: 11px;
+}
+
+:root[data-theme="light"] .seat.bot h6 {
+  color: #0a7a8c;
 }
 
 .seat.turn img {
