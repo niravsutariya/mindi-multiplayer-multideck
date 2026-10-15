@@ -70,6 +70,8 @@ function purgeExpiredRooms() {
 
 //Live (not saved) state
 var playerName = []; //{ player, roomCode, socketId } of everyone connected
+var audience = []; //{ name, roomCode, socketId } watchers: table and score only, never a seat
+var MAX_WATCHERS = 20;
 var live = {}; //live[room] = { timer, started, hidden }
 
 //Score per team: m = mindis (10s) won, h = hands won
@@ -136,6 +138,89 @@ function socketsIn(room) {
   return connectedOf(room).map(function (p) {
     return p.socketId;
   });
+}
+
+function watchersOf(room) {
+  return audience.filter(function (w) {
+    return w.roomCode == room;
+  });
+}
+
+function emitWatchers(room) {
+  io.in(room).emit(
+    "watchers",
+    watchersOf(room).map(function (w) {
+      return w.name;
+    }),
+  );
+}
+
+function socketById(id) {
+  if (!id || !io.sockets) return null;
+  if (io.sockets.connected) return io.sockets.connected[id] || null;
+  var socks = io.sockets.sockets;
+  if (!socks) return null;
+  if (typeof socks.get === "function") return socks.get(id) || null;
+  return socks[id] || null;
+}
+
+//A refresh opens a new socket while the old one is still listed. Drop the old one
+//without running disconnect-as-player, so the seat (or watcher row) stays put.
+function releaseSocket(oldId, newId) {
+  if (!oldId || oldId === newId) return;
+  var old = socketById(oldId);
+  if (!old) return;
+  old.roomCode = null;
+  old.name = null;
+  old.watching = false;
+  try {
+    old.disconnect(true);
+  } catch (e) {}
+}
+
+function isSeatedSocket(socket) {
+  return !!(
+    socket &&
+    socket.roomCode &&
+    !socket.watching &&
+    playerName.some(function (p) {
+      return p.socketId === socket.id;
+    })
+  );
+}
+
+function joinAsWatcher(socket, code, name) {
+  var watchers = watchersOf(code);
+  var existingW = watchers.find(function (w) {
+    return String(w.name).toLowerCase() === String(name).toLowerCase();
+  });
+  if (!existingW && watchers.length >= MAX_WATCHERS) {
+    socket.emit("watchFull");
+    return;
+  }
+  if (existingW) {
+    releaseSocket(existingW.socketId, socket.id);
+    existingW.socketId = socket.id;
+  } else {
+    audience.push({ name: name, roomCode: code, socketId: socket.id });
+  }
+  socket.join(code);
+  socket.name = existingW ? existingW.name : name;
+  socket.roomCode = code;
+  socket.watching = true;
+  socket.emit("nameAccepted", socket.name, { watching: true });
+  socket.emit("adminStatus", false);
+  var l = liveState(code);
+  socket.emit("teamScore", l.score);
+  socket.emit("player", seatedOf(code));
+  emitWatchers(code);
+  if (l.started) {
+    var snap = gameSnapshot(code, "");
+    snap.admin = false;
+    snap.hiddenHeld = false;
+    snap.watching = true;
+    socket.emit("resume", snap);
+  }
 }
 
 //A saved room can be opened when it is not full, or when a seated player is away and may rejoin
@@ -411,12 +496,6 @@ app.post("/joinroom", (req, res) => {
       tab: "join",
       code: code,
     });
-  if (!roomHasSpace(code))
-    return renderMain(res, {
-      error: "This room is already full.",
-      tab: "join",
-      code: code,
-    });
   res.redirect("/" + code);
 });
 
@@ -499,7 +578,7 @@ function dropUneven(deck, nPlayers) {
 app.get("/:id(\\d{6})", (req, res) => {
   var id = req.params.id;
   var room = rooms[id];
-  if (room && roomHasSpace(id)) {
+  if (room) {
     res.render("mindi", {
       roomCode: id,
       admin: connectedOf(id).length == 0,
@@ -687,6 +766,7 @@ io.on("connection", (socket) => {
     if (!room) return;
     //Already joined with this connection
     if (playerName.some((p) => p.socketId === socket.id)) return;
+    if (audience.some((w) => w.socketId === socket.id)) return;
     //Names are used to know whose turn it is, so two players can't share one
     msg.name = String(msg.name || "").trim().slice(0, 20);
     if (!msg.name) return;
@@ -694,34 +774,40 @@ io.on("connection", (socket) => {
     var existing = seated.find(function (p) {
       return String(p.player).toLowerCase() === msg.name.toLowerCase();
     });
-    if (existing && !existing.away) {
-      socket.emit("nameTaken");
-      return;
-    }
-    if (existing && existing.away) {
+    //Same player name: sit in that seat again (refresh, reconnect, or the away window).
+    if (existing) {
+      releaseSocket(existing.socketId, socket.id);
       existing.away = false;
       existing.awayUntil = 0;
       existing.socketId = socket.id;
+      socket.watching = false;
       socket.join(code);
       socket.name = existing.player;
       socket.roomCode = code;
       var liveNow = liveState(code);
       if (liveNow.hidden && liveNow.hidden.holderName === existing.player)
         liveNow.hidden.socketId = socket.id;
-      socket.emit("nameAccepted", existing.player);
+      socket.emit("nameAccepted", existing.player, { watching: false });
       socket.emit("adminStatus", liveNow.adminName === existing.player);
       socket.emit("teamScore", liveNow.score);
       io.in(code).emit("player", seatedOf(code));
+      emitWatchers(code);
       if (liveNow.started) socket.emit("resume", gameSnapshot(code, existing.player));
       beginWait(code);
       return;
     }
-    if (seated.length >= room.maxPlayers || liveState(code).started) {
-      socket.emit("roomFull");
+    var existingWatch = watchersOf(code).find(function (w) {
+      return String(w.name).toLowerCase() === msg.name.toLowerCase();
+    });
+    //Only the empty-room first joiner sits by themselves. Everyone else watches
+    //until the owner seats them. A seated player name still returns to that seat.
+    if (existingWatch || seated.length > 0) {
+      joinAsWatcher(socket, code, existingWatch ? existingWatch.name : msg.name);
       return;
     }
     socket.join(code);
-    socket.emit("nameAccepted", msg.name);
+    socket.watching = false;
+    socket.emit("nameAccepted", msg.name, { watching: false });
     var liveJoin = liveState(code);
     if (!seated.length) liveJoin.adminName = msg.name;
     socket.emit("adminStatus", liveJoin.adminName === msg.name);
@@ -738,15 +824,57 @@ io.on("connection", (socket) => {
     room.lastUsed = Date.now();
     saveRooms();
     io.in(code).emit("player", playersOf(code));
+    emitWatchers(code);
     if (connectedOf(code).length === room.maxPlayers) beginCountdown(code);
+  });
+
+  //Owner moves someone from the audience into an empty seat. Never during a running game.
+  socket.on("seatWatcher", (name) => {
+    if (!isSeatedSocket(socket)) return;
+    var room = socket.roomCode;
+    var settings = rooms[room];
+    var l = liveState(room);
+    if (!settings || !l || l.adminName !== socket.name) return;
+    if (l.started) return;
+    var seated = seatedOf(room);
+    if (seated.length >= settings.maxPlayers) return;
+    name = String(name || "").trim().slice(0, 20);
+    if (!name) return;
+    var wIndex = audience.findIndex(function (w) {
+      return w.roomCode == room && String(w.name).toLowerCase() === name.toLowerCase();
+    });
+    if (wIndex === -1) return;
+    var w = audience[wIndex];
+    audience.splice(wIndex, 1);
+    playerName.push({
+      player: w.name,
+      roomCode: room,
+      socketId: w.socketId,
+      away: false,
+      awayUntil: 0,
+    });
+    var seatedSock = socketById(w.socketId);
+    if (seatedSock) {
+      seatedSock.watching = false;
+      seatedSock.name = w.name;
+      seatedSock.roomCode = room;
+      seatedSock.emit("nameAccepted", w.name, { watching: false });
+      seatedSock.emit("adminStatus", l.adminName === w.name);
+      seatedSock.emit("teamScore", l.score);
+    }
+    io.in(room).emit("player", seatedOf(room));
+    emitWatchers(room);
+    if (connectedOf(room).length === settings.maxPlayers) beginCountdown(room);
   });
 
   //Owner pressed the start button (works during the countdown too)
   socket.on("start", () => {
+    if (!isSeatedSocket(socket)) return;
     startGame(socket.roomCode);
   });
 
   socket.on("turn", (data, toast) => {
+    if (!isSeatedSocket(socket)) return;
     if (!socket.roomCode) return;
     var l = liveState(socket.roomCode);
     //Clients may only announce the player the server already chose (toast / highlight).
@@ -814,16 +942,19 @@ io.on("connection", (socket) => {
   });
 
   socket.on("clear", (seq) => {
+    if (!isSeatedSocket(socket)) return;
     if (!socket.roomCode) return;
     finishTrick(socket.roomCode, seq);
   });
 
   socket.on("showUI", () => {
+    if (!isSeatedSocket(socket)) return;
     io.in(socket.roomCode).emit("getUI");
   });
 
   //Katte: the suit of the first cut is the trump and is shown to everyone
   socket.on("hukam", (data) => {
+    if (!isSeatedSocket(socket)) return;
     liveState(socket.roomCode).hukam = data;
     io.in(socket.roomCode).emit("hukamShow", data);
   });
@@ -831,6 +962,7 @@ io.on("connection", (socket) => {
   //Hide: someone can't follow suit (or it's the last hand) so the trump is revealed
   //and the face-down card goes back to the hand it was taken from
   socket.on("revealTrump", () => {
+    if (!isSeatedSocket(socket)) return;
     var room = socket.roomCode;
     var l = liveState(room);
     if (!l.hidden || l.hidden.revealed) return;
@@ -852,6 +984,7 @@ io.on("connection", (socket) => {
 
   //The owner's screen works out who won each hand; the score is kept per team here
   socket.on("handResult", (data) => {
+    if (!isSeatedSocket(socket)) return;
     var room = socket.roomCode;
     var l = liveState(room);
     if (!data || !room) return;
@@ -862,6 +995,7 @@ io.on("connection", (socket) => {
   });
 
   socket.on("mindiHighlight", (data) => {
+    if (!isSeatedSocket(socket)) return;
     var l = liveState(socket.roomCode);
     (data || []).forEach(function (suit) {
       if (l.mindiCollected[suit] == null) l.mindiCollected[suit] = 0;
@@ -871,6 +1005,7 @@ io.on("connection", (socket) => {
   });
 
   socket.on("clearAll", () => {
+    if (!isSeatedSocket(socket)) return;
     var l = liveState(socket.roomCode);
     //The game is over: remember who played first and which team won, for the next game
     if (l.current) {
@@ -898,14 +1033,17 @@ io.on("connection", (socket) => {
   });
 
   socket.on("myScore", (data) => {
+    if (!isSeatedSocket(socket)) return;
     io.in(socket.roomCode).emit("declarePoints", data);
   });
 
   socket.on("declare", (data) => {
+    if (!isSeatedSocket(socket)) return;
     io.in(socket.roomCode).emit("recDeclareOffer", data);
   });
 
   socket.on("toggle", () => {
+    if (!isSeatedSocket(socket)) return;
     io.in(socket.roomCode).emit("toggleDeclare");
   });
 
@@ -913,6 +1051,12 @@ io.on("connection", (socket) => {
     console.log("user disconnected");
     var room = socket.roomCode;
     if (!room) return; //never entered a name
+    var watchIndex = audience.findIndex((w) => w.socketId == socket.id);
+    if (watchIndex !== -1) {
+      audience.splice(watchIndex, 1);
+      emitWatchers(room);
+      return;
+    }
     var index = playerName.findIndex((p) => p.socketId == socket.id);
     if (index === -1) return;
     var l = liveState(room);

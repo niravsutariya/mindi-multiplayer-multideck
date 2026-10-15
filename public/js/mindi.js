@@ -12,6 +12,7 @@ const reconnectSeconds = parseInt((document.getElementById('reconnectSeconds')||
 var heldBack = false;                   //true while one of my cards is the hidden trump card
 var paused = false;                     //true while we wait for a dropped player to reconnect
 var named = false;                      //true after the server accepts our name (so a socket reconnect can rejoin)
+var watching = false;                   //true when we are only watching (no seat, no hand)
 setSeatsVisibility('hidden');
 
 //Shows/hides every seat around the table
@@ -79,7 +80,7 @@ function joinWithSavedName(){
     socket.emit('name',{name:username,roomCode:roomCode});
     return;
   }
-  askName('Use the same name to rejoin if you refresh or lose the internet.');
+  askName('Use the same name to sit again if you were a player. A new name watches until the owner adds you.');
 }
 
 var joinSent = false;
@@ -103,17 +104,23 @@ socket.on('nameTaken',()=>{
 })
 socket.on('roomFull',()=>{
   named = false;
-  askName('This game is already in progress. Enter the same name you used to rejoin.');
+  askName('This game is already in progress. Enter the same name you used to rejoin, or a new name to watch.');
+})
+socket.on('watchFull',()=>{
+  named = false;
+  askName('Too many people are watching this room. Try again in a moment.');
 })
 //Remember name and room in this browser so it is quick to come back
-socket.on('nameAccepted',(name)=>{
+socket.on('nameAccepted',(name, info)=>{
   named = true;
   username = name;
+  setWatching(!!(info && info.watching));
   writeLocal('mindiName', name);
   writeLocal('mindiLastRoom', roomCode);
 })
 socket.on('adminStatus', function(on){
-  applyAdmin(on);
+  if (watching) applyAdmin(false);
+  else applyAdmin(on);
 })
 
 //The server only allows one card per turn: if it refused mine, I get the card back
@@ -171,7 +178,7 @@ socket.on('player',playerList =>{
       var node = document.createElement("LI");
       var team = playerNames.length%2;
       playerNames.push(playerList[i].player)
-      if(playerList[i].player == username)
+      if(!watching && playerList[i].player == username)
         myrank = playerNames.length-1;       //my seat in THIS room (the list also holds the players of other rooms)
       node.appendChild(document.createTextNode(playerList[i].player));
       node.className = team==0 ? 'teamA' : 'teamB';
@@ -180,8 +187,10 @@ socket.on('player',playerList =>{
       lists[team].appendChild(node);
     }
   }
+  if (watching) myrank = -1;
   layoutSeats();
   markAwaySeats(roomPlayers);
+  renderWatchers();
 })
 
 //Team scoreboard: the server keeps the score, everybody just shows it
@@ -196,6 +205,7 @@ socket.on('teamScore',data=>{
 
 //Start fuction (only for admin) to start the game
 function start(){
+  if(watching) return;
   //Server checks the room is full, shows the table ('getUI') and deals from the room's decks
   socket.emit('start');
 }
@@ -337,6 +347,7 @@ if(window.ResizeObserver){
 
 //This method will be called whenever cards are received.
 socket.on('sendData',(data,e)=>{
+  if(watching) return;
   expectedCards = e;
   if(!Object.keys(handLeft).length){      //first card of a new deal: everybody holds e cards
     playerNames.forEach(function(name){ handLeft[name] = e; });
@@ -639,13 +650,7 @@ socket.on('cardMsg',data=>{
     }
   }
   if(count == data.maxCount){
-    var seq = data.trickSeq || lastTrickSeq;
-    lastTrickSeq = seq;
-    var maxCopy = { player: currentMax.player };
-    var mindiCopy = mindisuit.slice();
-    var hadMindi = mindi;
-    --totalCards;
-    var remaining = totalCards;
+    lastTrickSeq = data.trickSeq || lastTrickSeq;
     count = 0;
     turn = "";
     for(i=0;i<playerNames.length;++i){
@@ -654,12 +659,24 @@ socket.on('cardMsg',data=>{
       var det = document.getElementById('player'+(i+1)+'detail');
       if(det) det.classList.remove('turn');
     }
+    if(watching){
+      mindi=false;
+      mindisuit = [];
+      currentMax = {};
+    } else {
+    var seq = lastTrickSeq;
+    var maxCopy = { player: currentMax.player };
+    var mindiCopy = mindisuit.slice();
+    var hadMindi = mindi;
+    --totalCards;
+    var remaining = totalCards;
     mindi=false;
     mindisuit = [];
     currentMax = {};
     setTimeout(function(){
       finishLocalTrick(seq, remaining, maxCopy, hadMindi, mindiCopy);
     }, 2000);
+    }
   } else if(playerNames.length){
     var playedIdx = playerNames.indexOf(data.username);
     if(playedIdx>=0) turn = playerNames[(playedIdx+1)%playerNames.length];
@@ -694,6 +711,7 @@ socket.on('clearBoard',()=>{
 //One trick is over: score it, then ask the server to empty the table.
 //seq is captured when the last card lands, so a late timer cannot wipe the next trick.
 function finishLocalTrick(seq, remaining, maxCopy, hadMindi, mindiCopy){
+  if(watching) return;
   if(mode=='hide' && heldBack && remaining==1)
     socket.emit('revealTrump');
   if(isAdmin && maxCopy && maxCopy.player){
@@ -929,12 +947,14 @@ function showRevealedTrump(card){
 
 //Hide mode: the system kept one of MY dealt cards face down. It counts as part of my hand.
 socket.on('hiddenHeld',()=>{
+  if(watching) return;
   heldBack = true;
   ++totalCards;
 })
 
 //Hide mode: trump revealed, my hidden card comes back to my hand
 socket.on('hukamReturn',(card)=>{
+  if(watching) return;
   if(!heldBack || !card) return;
   heldBack = false;
   counterSuit[card.suit]++;
@@ -948,6 +968,7 @@ socket.on('hukamReturn',(card)=>{
 var addedCard = null;     //the img element addCardToHand created last
 
 function endGame(){
+  if(watching) return;
   socket.emit('clearAll');
 }
 
@@ -1038,16 +1059,60 @@ socket.on('firstTurn',(d)=>{
     title: title,
     html: html,
   });
-  if(isAdmin)
+  if(isAdmin && !watching)
     socket.emit('turn',turn,true)
 })
 
+function setWatching(on){
+  watching = !!on;
+  document.body.classList.toggle('watching', watching);
+  var chip = document.getElementById('watchChip');
+  if (chip) chip.style.display = watching ? '' : 'none';
+  var bar = document.getElementById('watchBar');
+  if (bar) bar.style.display = watching ? '' : 'none';
+  if (watching) applyAdmin(false);
+  else renderWatchers();
+}
+
+var watcherNames = [];
+function renderWatchers(){
+  var box = document.getElementById('watchBox');
+  var list = document.getElementById('watchList');
+  if (!box || !list) return;
+  while (list.firstChild) list.removeChild(list.firstChild);
+  var canSeat = isAdmin && !watching && playerNames.length != maxPlayers;
+  watcherNames.forEach(function(n){
+    var li = document.createElement('LI');
+    li.className = 'watcher-row';
+    var label = document.createElement('span');
+    label.textContent = n;
+    li.appendChild(label);
+    if (canSeat) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'seat-btn';
+      btn.textContent = 'Add';
+      btn.title = 'Seat this person as a player';
+      btn.addEventListener('click', function(){ socket.emit('seatWatcher', n); });
+      li.appendChild(btn);
+    }
+    list.appendChild(li);
+  });
+  box.style.display = watcherNames.length ? '' : 'none';
+}
+
+socket.on('watchers', function(names){
+  watcherNames = names || [];
+  renderWatchers();
+})
+
 function applyAdmin(on){
-  isAdmin = !!on;
+  isAdmin = watching ? false : !!on;
   var box = document.getElementById('adminControls');
   if (box) box.style.display = isAdmin ? '' : 'none';
   var startBtn = document.getElementById('start');
   if (isAdmin && startBtn) startBtn.disabled = playerNames.length != maxPlayers;
+  renderWatchers();
 }
 
 function markAwaySeats(list){
@@ -1170,8 +1235,9 @@ socket.on('reconnectWait', function(info){
 
 socket.on('resume', function(snap){
   if (!snap || !snap.started) return;
+  if (snap.watching) setWatching(true);
   playerNames = snap.names || [];
-  myrank = playerNames.indexOf(username);
+  myrank = watching ? -1 : playerNames.indexOf(username);
   applyAdmin(snap.admin);
   hideCountdown();
   wipeBoardKeepScore();
