@@ -47,6 +47,8 @@ var player1,player2,mindi=false;
 var playerNames = [];
 var botNames = {};
 var botOfferOpen = false;
+var gameOn = false;
+var lastPlayerList = [];
 var counterSuit = [];
 var handDealt = false;   //true once all my cards have arrived
 var lastPlay = null;   //the card I just played, so it can be given back if the server refuses it
@@ -169,37 +171,53 @@ socket.on('countdown',showCountdown);
 socket.on('countdownCancel',hideCountdown);
 
 
-//Whenever new player is added
-socket.on('player',playerList =>{
+function drawPlayers(playerList){
+  if (playerList) lastPlayerList = playerList;
   playerNames = [];
   botNames = {};
-  var roomPlayers = playerList.filter(function(p){ return p.roomCode == roomCode; });
+  var roomPlayers = lastPlayerList.filter(function(p){ return p.roomCode == roomCode; });
   if(isAdmin){
-    //Game can start only when the room is full
     var startBtn = document.getElementById('start');
     if (startBtn) startBtn.disabled = roomPlayers.length != maxPlayers;
   }
-  //Players are listed under their team (seats alternate: 1st, 3rd.. are Team A, 2nd, 4th.. are Team B)
   var lists = [document.getElementById("teamAList"), document.getElementById("teamBList")];
   lists.forEach(function(list){
     while (list.hasChildNodes())
       list.removeChild(list.firstChild);
   });
-  for(i=0; i<playerList.length; i++){
-    if(playerList[i].roomCode == roomCode){
+  var canRemoveBot = isAdmin && !watching && !gameOn;
+  for(i=0; i<lastPlayerList.length; i++){
+    if(lastPlayerList[i].roomCode == roomCode){
       var node = document.createElement("LI");
       var team = playerNames.length%2;
-      playerNames.push(playerList[i].player)
-      if(!watching && playerList[i].player == username)
-        myrank = playerNames.length-1;       //my seat in THIS room (the list also holds the players of other rooms)
-      node.appendChild(document.createTextNode(playerList[i].player));
+      var pname = lastPlayerList[i].player;
+      playerNames.push(pname)
+      if(!watching && pname == username)
+        myrank = playerNames.length-1;
       node.className = team==0 ? 'teamA' : 'teamB';
-      if (playerList[i].away) node.classList.add('away');
-      if (playerList[i].bot) {
-        botNames[playerList[i].player] = true;
+      if (lastPlayerList[i].away) node.classList.add('away');
+      if (lastPlayerList[i].bot) {
+        botNames[pname] = true;
         node.classList.add('bot');
       }
-      node.setAttribute("id",playerList[i].player);
+      node.setAttribute("id", pname);
+      if (canRemoveBot && lastPlayerList[i].bot) {
+        node.classList.add('owner-row');
+        var label = document.createElement('span');
+        label.textContent = pname;
+        node.appendChild(label);
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'seat-btn danger';
+        btn.textContent = 'Remove';
+        btn.title = 'Remove this bot so a real player can sit';
+        btn.addEventListener('click', function(n){
+          return function(){ socket.emit('removeBot', n); };
+        }(pname));
+        node.appendChild(btn);
+      } else {
+        node.appendChild(document.createTextNode(pname));
+      }
       lists[team].appendChild(node);
     }
   }
@@ -207,7 +225,9 @@ socket.on('player',playerList =>{
   layoutSeats();
   markAwaySeats(roomPlayers);
   renderWatchers();
-})
+}
+
+socket.on('player', drawPlayers);
 
 //Team scoreboard: the server keeps the score, everybody just shows it
 socket.on('teamScore',data=>{
@@ -787,7 +807,8 @@ function clearEverything(){
   document.getElementById('hukam').src = '/images/NA.png';
   setHukamFrom('');
   setHukamBox(false);
-
+  gameOn = false;
+  drawPlayers();
 
   if(isAdmin){
     var startBtn = document.getElementById('start');
@@ -1000,6 +1021,8 @@ function showToast(){
 socket.on('getUI',()=>{
   hideCountdown();
   paused = false;
+  gameOn = true;
+  drawPlayers();
   if(isAdmin){
     document.getElementById('start').style.visibility = 'hidden';
     document.getElementById('end').style.visibility = 'visible';
@@ -1128,7 +1151,8 @@ function applyAdmin(on){
   if (box) box.style.display = isAdmin ? '' : 'none';
   var startBtn = document.getElementById('start');
   if (isAdmin && startBtn) startBtn.disabled = playerNames.length != maxPlayers;
-  renderWatchers();
+  if (lastPlayerList.length) drawPlayers();
+  else renderWatchers();
 }
 
 function markAwaySeats(list){
@@ -1275,6 +1299,7 @@ socket.on('botOffer', function(info){
 socket.on('resume', function(snap){
   if (!snap || !snap.started) return;
   if (snap.watching) setWatching(true);
+  gameOn = !!snap.started;
   playerNames = snap.names || [];
   setBotNames(snap.bots);
   myrank = watching ? -1 : playerNames.indexOf(username);

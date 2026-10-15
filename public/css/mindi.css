@@ -447,11 +447,13 @@ button.chip {
   color: #0a7a8c;
 }
 
-.plist li.watcher-row {
+.plist li.watcher-row,
+.plist li.owner-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  overflow: visible;
   white-space: normal;
 }
 
@@ -476,6 +478,12 @@ button.chip {
 
 .seat-btn:hover {
   filter: brightness(1.08);
+}
+
+.seat-btn.danger {
+  background: transparent;
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 @keyframes rowPulse {

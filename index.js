@@ -1282,6 +1282,25 @@ io.on("connection", (socket) => {
     if (connectedOf(room).length === settings.maxPlayers) beginCountdown(room);
   });
 
+  //Owner drops a bot after a round so a real player can take that seat.
+  socket.on("removeBot", (name) => {
+    if (!isSeatedSocket(socket)) return;
+    var room = socket.roomCode;
+    var l = liveState(room);
+    if (!l || l.adminName !== socket.name) return;
+    if (l.started) return;
+    name = String(name || "").trim().slice(0, 20);
+    if (!name) return;
+    var index = playerName.findIndex(function (p) {
+      return p.roomCode == room && p.bot && p.player === name;
+    });
+    if (index === -1) return;
+    playerName.splice(index, 1);
+    cancelCountdown(room);
+    io.in(room).emit("player", seatedOf(room));
+    persistRooms();
+  });
+
   //Owner pressed the start button (works during the countdown too)
   socket.on("start", () => {
     if (!isSeatedSocket(socket)) return;
