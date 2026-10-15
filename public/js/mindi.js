@@ -217,18 +217,39 @@ function layoutHand(){
   layoutPlayed();
 }
 
-//Cards already played on the table: a small gap between them, closing up only when they would not fit
+//Each played card sits on the felt in front of the player who played it (same oval as the seats).
 function layoutPlayed(){
   var played = playCorner.getElementsByTagName('img');
   if(played.length == 0) return;
-  var cardW = played[0].getBoundingClientRect().width || 60;
-  var gap = Math.max(6, Math.round(cardW*0.12));
-  var room = playCorner.parentElement.clientWidth * 0.62;       //same limit as #playCorner in the css
-  var step = cardW + gap;
-  if(played.length > 1)
-    step = Math.min(step, Math.floor((room - cardW)/(played.length-1)));
-  for(var k=0;k<played.length;++k)
-    played[k].style.marginLeft = (k==0 ? 0 : step - cardW)+"px";
+  var n = playerNames.length || maxPlayers;
+  var ring = n >= 10 ? 0.64 : (n >= 8 ? 0.58 : 0.52);
+  for(var k=0;k<played.length;++k){
+    var card = played[k];
+    var who = card.getAttribute('data-player');
+    var pos = seatPercent(who);
+    var left = 50, top = 50;
+    if(pos){
+      left = 50 + (pos.left - 50) * ring;
+      top = 50 + (pos.top - 50) * ring;
+    }
+    card.style.left = left.toFixed(2) + '%';
+    card.style.top = top.toFixed(2) + '%';
+    card.style.setProperty('--rot', ((left - 50) * 0.35).toFixed(1) + 'deg');
+    card.style.zIndex = String(2 + k);
+    card.classList.toggle('lead', card.id === 'play0');
+  }
+}
+
+function seatPercent(who){
+  if(!who) return null;
+  for(var s=1;s<=maxPlayers;++s){
+    var nameEl = document.getElementById('player'+s);
+    var seat = document.getElementById('player'+s+'detail');
+    if(nameEl && seat && nameEl.textContent == who && seat.style.visibility != 'hidden'){
+      return { left: parseFloat(seat.style.left) || 50, top: parseFloat(seat.style.top) || 50 };
+    }
+  }
+  return null;
 }
 
 //---------------- bell sound for my turn ----------------
@@ -564,6 +585,9 @@ socket.on('cardMsg',data=>{
   var elem = document.createElement("img");
   elem.src = data.data;
   elem.setAttribute('id','play'+count);
+  elem.setAttribute('data-player', data.username);
+  elem.setAttribute('title', data.username);
+  elem.alt = data.username;
   playCorner.appendChild(elem);
   layoutPlayed();
   ++count;
@@ -1054,6 +1078,7 @@ function layoutSeats(){
     if (turn && playerNames[i] == turn) seat.classList.add('turn');
     i = (++i) % playerNames.length;
   }
+  layoutPlayed();
   for (var s = playerNames.length + 1; s <= maxPlayers; ++s) {
     document.getElementById('player'+s+'detail').style.visibility = 'hidden';
     document.getElementById('player'+s+'detail').classList.remove('turn', 'away');
@@ -1182,6 +1207,11 @@ socket.on('resume', function(snap){
     var elem = document.createElement('img');
     elem.src = item.src;
     elem.setAttribute('id', 'play'+idx);
+    if (item.username) {
+      elem.setAttribute('data-player', item.username);
+      elem.setAttribute('title', item.username);
+      elem.alt = item.username;
+    }
     playCorner.appendChild(elem);
   });
   count = (snap.table || []).length;

@@ -723,36 +723,36 @@ button.chip {
   50% { transform: translateY(-2px); }
 }
 
-/* cards played in the current round, centered on the table */
+/* cards played in the current round, one in front of each player on the felt */
 #playCorner {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  z-index: 2;
-  display: flex;
-  justify-content: center;
-  max-width: 62%;
-  transform: translate(-50%, -50%);
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
 }
 
 #playCorner img {
-  flex: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  --rot: 0deg;
   width: var(--trick-w);
   height: calc(var(--trick-w) * 1.333);
+  margin: 0;
   border-radius: 7px;
   background: #fff;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%) rotate(var(--rot));
   animation: cardDrop 0.3s ease-out;
 }
 
-/* the exact gap is set by layoutPlayed() in mindi.js; this is the fallback */
-#playCorner img + img {
-  margin-left: 8px;
+#playCorner img.lead {
+  box-shadow: 0 0 0 2px var(--gold), 0 4px 14px rgba(0, 0, 0, 0.5);
 }
 
 @keyframes cardDrop {
-  from { opacity: 0; transform: translateY(-22px) scale(1.15); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translate(-50%, -68%) rotate(var(--rot)) scale(1.12); }
+  to { opacity: 1; transform: translate(-50%, -50%) rotate(var(--rot)); }
 }
 
 /* a card travelling from a hand to the table */
