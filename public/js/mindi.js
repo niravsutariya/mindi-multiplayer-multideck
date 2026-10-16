@@ -93,7 +93,7 @@ function joinWithSavedName(){
     socket.emit('name',{name:username,roomCode:roomCode});
     return;
   }
-  askName('Use the same name to sit again if you were a player. A new name watches until the owner adds you.');
+  askName('Use the same name to sit again if you were a player. A new name sits if a seat is free, or watches if the room is full.');
 }
 
 var joinSent = false;

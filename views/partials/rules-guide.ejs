@@ -1,0 +1,68 @@
+<%# Small Rules button plus the How-to-play sheet. Pass cls for the button (theme-fab / chip icon-btn). %>
+<button type="button" class="<%= typeof cls !== 'undefined' ? cls : 'theme-fab' %> rules-btn" data-rules-open aria-label="How to play" title="How to play">
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9"/>
+    <path d="M12 10v6M12 7h.01"/>
+  </svg>
+</button>
+<div class="rules-overlay" data-rules-overlay hidden>
+  <div class="rules-sheet" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+    <header class="rules-head">
+      <h2 id="rulesTitle">How to play Mindi</h2>
+      <button type="button" class="rules-close" data-rules-close aria-label="Close">&times;</button>
+    </header>
+    <div class="rules-body">
+      <p class="rules-lead">Mindi (Mendicot) is a team trick-taking game. You win by collecting more <b>10s</b> (mindis) than the other team.</p>
+
+      <h3>Start a game</h3>
+      <ul>
+        <li>One person creates a room and shares the 6-digit code (or the link).</li>
+        <li>Players: 4, 6, 8, 10 or 12. Seats alternate: 1st, 3rd… <b>Team A</b>; 2nd, 4th… <b>Team B</b>.</li>
+        <li>Join with the code or URL. Empty seats sit as players. Extra people <b>watch</b> when the room is full.</li>
+        <li>The first joiner is the owner. The game starts when the room is full, or when the owner presses Start.</li>
+      </ul>
+
+      <h3>Cards</h3>
+      <ul>
+        <li>Only <b>7–Ace</b> are dealt (2–6 stay in the box).</li>
+        <li>Each deck has four <b>10s</b>. Those 10s are the mindis you are playing for.</li>
+        <li>On your turn, tap a highlighted card to play it.</li>
+      </ul>
+
+      <h3>A trick</h3>
+      <ul>
+        <li>The first card of a trick sets the suit. If you have that suit, you <b>must follow</b> it.</li>
+        <li>Highest card of the led suit wins, unless someone <b>cuts</b> with trump (hukam).</li>
+        <li>With several decks, an equal card played later beats the earlier one.</li>
+        <li>The winner of the trick leads the next one.</li>
+      </ul>
+
+      <h3>Trump (hukam)</h3>
+      <ul>
+        <li><b>Katte:</b> no hidden card. The first time someone cannot follow suit, the suit they play becomes trump.</li>
+        <li><b>Hide:</b> one card is kept face down. Nobody sees it. It is shown when a player cannot follow suit; that suit is trump, and the card goes back to its owner.</li>
+      </ul>
+
+      <h3>Who wins</h3>
+      <ul>
+        <li>The team with more <b>10s</b> wins.</li>
+        <li>When every 10 has been taken, if one team has more, the game <b>ends</b> (leftover cards are not played).</li>
+        <li>If the 10s are <b>tied</b>, play continues until the hands are empty. Then more tricks (hands) won decides. If that is tied too, the game is a draw.</li>
+      </ul>
+
+      <h3>If someone leaves</h3>
+      <ul>
+        <li>They have 1 minute to rejoin the same seat and the same game.</li>
+        <li>If they do not come back, the owner can add a <b>bot</b> so the game continues. Bot names are shown in a different colour.</li>
+        <li>After a round, the owner can <b>Remove</b> a bot so a real player can sit.</li>
+        <li>The table cannot be all bots — at least one real player must stay.</li>
+      </ul>
+
+      <h3>Watching</h3>
+      <ul>
+        <li>Watchers see the table and the score, not anyone’s hand.</li>
+        <li>If a seat is free before the game starts, a new joiner sits as a player. The owner can also Add someone from the watching list.</li>
+      </ul>
+    </div>
+  </div>
+</div>

@@ -4,6 +4,9 @@
   <%- include('partials/game-head') %>
 </head>
 <body>
+  <div class="fab-row">
+    <%- include('partials/rules-guide', { cls: 'theme-fab' }) %>
+  </div>
   <div class="left">
     <%- include('partials/room-info') %>
     <hr>
@@ -53,5 +56,6 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/declare.js"></script>
+  <script src="/js/rules.js"></script>
 </body>
 </html>

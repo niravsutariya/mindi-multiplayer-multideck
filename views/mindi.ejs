@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="/css/mindi.css">
   <link rel="stylesheet" href="/css/result.css">
   <link rel="stylesheet" href="/css/cards.css">
+  <link rel="stylesheet" href="/css/rules.css">
   <script src="/js/theme.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@9"></script>
 </head>
@@ -37,6 +38,7 @@
     <span class="chip hide-xs"><%= decks %> deck<%= decks > 1 ? 's' : '' %></span>
     <span class="chip hide-xs"><%= mode === 'hide' ? 'Hide trump' : 'Katte trump' %></span>
     <span class="chip" id="watchChip" style="display:none">Watching</span>
+    <%- include('partials/rules-guide', { cls: 'chip icon-btn' }) %>
     <%- include('partials/theme-toggle', { cls: 'chip icon-btn' }) %>
     <button type="button" id="soundToggle" class="chip icon-btn" aria-label="Turn bell sound off" title="Turn bell sound off">
       <svg class="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17h12l-1.6-2.4V10a4.4 4.4 0 0 0-8.8 0v4.6L6 17zM10 20a2 2 0 0 0 4 0"/></svg>
@@ -153,6 +155,7 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/mindi.js"></script>
   <script src="/js/result.js"></script>
+  <script src="/js/rules.js"></script>
   <script>
     (function () {
       var panel = document.getElementById('sidePanel');

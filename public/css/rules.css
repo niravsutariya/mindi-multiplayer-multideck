@@ -1,0 +1,148 @@
+/* How to play: small Rules button + overlay. Used on home, game, and other pages. */
+
+.fab-row {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 20;
+  display: flex;
+  gap: 8px;
+}
+
+.fab-row .theme-fab {
+  position: static;
+}
+
+.fab-row .rules-btn.theme-fab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 2px solid #f6d365;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35);
+  color: #f6d365;
+  cursor: pointer;
+}
+
+.rules-overlay[hidden] {
+  display: none;
+}
+
+.rules-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.rules-sheet {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  overflow: auto;
+  border: 2px solid #f6d365;
+  border-radius: 16px;
+  background: #16241c;
+  color: #f1eee2;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="light"] .rules-sheet {
+  background: #fffdf7;
+  color: #222;
+}
+
+.rules-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid rgba(246, 211, 101, 0.35);
+  background: inherit;
+}
+
+.rules-head h2 {
+  margin: 0;
+  color: #f6d365;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+:root[data-theme="light"] .rules-head h2 {
+  color: #b3202a;
+}
+
+.rules-close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rules-close:hover {
+  background: rgba(246, 211, 101, 0.2);
+}
+
+.rules-body {
+  padding: 8px 18px 20px;
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.rules-lead {
+  margin: 10px 0 14px;
+}
+
+.rules-body h3 {
+  margin: 16px 0 6px;
+  color: #f6d365;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+:root[data-theme="light"] .rules-body h3 {
+  color: #b3202a;
+}
+
+.rules-body ul {
+  margin: 0 0 4px;
+  padding-left: 1.15em;
+}
+
+.rules-body li {
+  margin-bottom: 6px;
+}
+
+.rules-body b {
+  color: #f6d365;
+}
+
+:root[data-theme="light"] .rules-body b {
+  color: #b3202a;
+}
+
+body.rules-open {
+  overflow: hidden;
+}
