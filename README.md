@@ -1,24 +1,56 @@
-# Card Game
+# Mindi
 
-It is fun card game creator which supports many other card game. User can choose the game and total no of pax. Depending upon the games, rules might differ. System will allocate 52 cards in equal amount to all players. 
+Online multiplayer **Mindi** (Mendicot): two teams, trick-taking, win by collecting more **10s** (mindis) than the other team.
 
-Range of Players : 3 to 8.
+Create a room, share the 6-digit code (or the link), and play in the browser.
 
-# Live Deployement 
- 
-Asia Pacific Europe Region: https://bytecardgame.herokuapp.com/
-United States of America Region : https://byte8cardgame.herokuapp.com/
+## Play
 
-# Admin's Role
+1. Open the site and **Create Room** (or **Join Room** with a code).
+2. Choose even players from **4–12**, **1–8** decks, and trump mode (**Katte** or **Hide**).
+3. Empty seats sit as players. Extra people **watch** when the room is full.
+4. The first joiner is the owner. The game starts when the room is full, or when the owner presses Start.
+5. Tap a highlighted card on your turn. You must follow the led suit if you have it.
 
-Admin will be the responsible for creating the game. Once game is created, admin can invite other players using invitation link. Once all the players are joined, admin has to start the game. As soon as admin starts the game system will distributes the cards among players.
+In-app **How to play** (the **i** button on every page) has the full rules: tricks, hukam, scoring, disconnects, and bots.
 
-If the game type is judgement then after each game, admin has to select the total cards in that game. Eg. 1 card to each player or 2 cards to each player and so on.
+## Features
 
-# Games that can be played
+- Teams sit alternately: 1st, 3rd… **Team A**; 2nd, 4th… **Team B**
+- Only **7–Ace** are dealt; leftover cards that do not split evenly are dropped (7s first)
+- **Katte:** first cut sets trump. **Hide:** one card is face down until someone cannot follow suit
+- When every 10 is taken, the round ends if one team has more mindis. If the 10s are tied, play continues until the hands are empty (then hands won decide)
+- Disconnect: 1 minute to rejoin the same seat. If they do not come back, the owner can add a **bot**. After a round, the owner can remove a bot so a real player can sit
+- At least one real player must stay (the table cannot be all bots)
+- Watchers see the table and score, not hands
+- Rooms, seats, score, and live game are saved in `data/rooms.json` (survives a restart if that folder is persistent)
 
-1. Mindi Coat
-2. Judgement ("Ka Chu Phu La" Lacal Name)
-3. Declare
-4. Satiyu
-5. Kali tidi (Spade Of Three)
+## Run locally
+
+```bash
+npm install
+npm start
+```
+
+Then open `http://localhost:3000`.
+
+```bash
+npm run dev
+```
+
+restarts the server on file changes (ignores `data/`).
+
+### Environment
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `3000` | HTTP port |
+| `DATA_DIR` | `./data` | Where `rooms.json` is stored |
+| `RECONNECT_SECONDS` | `60` | Time to rejoin after a disconnect |
+| `NODE_ENV` | — | Logged at startup |
+
+On hosts with an ephemeral disk (for example Render), set `DATA_DIR` to a persistent volume if you want rooms and in-progress games to survive deploys.
+
+## Stack
+
+Node.js, Express, Socket.IO, EJS. No database — JSON file only.
